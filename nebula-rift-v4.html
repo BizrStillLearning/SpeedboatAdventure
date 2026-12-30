@@ -1,0 +1,2642 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>NEBULA RIFT: Futuristic Speedboat Adventure</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; overflow: hidden; background: #10171b; }
+  body { display: grid; place-items: center; }
+
+  /* Panggung selalu 9:16; semua ukuran HUD memakai cqw sehingga ikut mengecil dan membesar. */
+  #stage {
+    position: relative; overflow: hidden; container-type: size;
+    width: min(100vw, 100dvh * 9 / 16); aspect-ratio: 9 / 16;
+    color: #eefafb; font-family: Bahnschrift, "DIN Alternate", "Roboto Condensed", "Arial Narrow", sans-serif;
+    font-variant-numeric: tabular-nums;
+  }
+  #stage canvas { display: block; width: 100%; height: 100%; }
+  #hud { position: absolute; inset: 0; pointer-events: none; text-shadow: 0 1px 5px #081418c0; }
+  #hud::before, #hud::after { content: ""; position: absolute; inset-inline: 0; height: 22%; }
+  #hud::before { top: 0; background: linear-gradient(#0c181d70, transparent); }
+  #hud::after { bottom: 0; background: linear-gradient(transparent, #0c181da8); }
+  #hud > * { position: absolute; z-index: 1; }
+
+  h1 { left: 5cqw; top: 4.6cqw; font-size: 6.2cqw; line-height: 1; font-weight: 600; }
+  #status { left: 5cqw; top: 12cqw; font-size: max(12px, 3.3cqw); color: #a5f0ee; }
+  #controls { right: 4cqw; top: 4cqw; display: flex; gap: 2cqw; pointer-events: auto; }
+  button {
+    width: max(44px, 10cqw); aspect-ratio: 1; padding: 0; cursor: pointer; display: grid; place-items: center;
+    color: #eefafb; background: #0c181d80; border: 1px solid #a5f0ee50;
+    clip-path: polygon(24% 0, 100% 0, 100% 76%, 76% 100%, 0 100%, 0 24%);
+  }
+  button:hover { background: #0c181dd0; }
+  button:focus-visible { background: #a5f0ee; color: #0c181d; outline: none; }
+  button svg { width: 44%; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: square; }
+
+  .label { display: block; font-size: max(11px, 2.9cqw); color: #c4dadd; }
+  .value { font-size: 5.4cqw; line-height: 1.15; font-weight: 600; }
+  .unit { font-size: max(11px, 3.4cqw); }
+  #speed { left: 5cqw; bottom: 12.5cqw; }
+  #speed .value { font-size: 13cqw; line-height: 0.95; }
+  #distance { right: 5cqw; bottom: 12.5cqw; text-align: right; }
+  #target { left: 5cqw; bottom: 3.6cqw; }
+  #weapon { right: 5cqw; bottom: 3.6cqw; width: 40cqw; text-align: right; }
+  #target .label, #weapon .label { display: inline; }
+  #target .value, #weapon .value { font-size: max(12px, 3.5cqw); }
+  #weapon::after {
+    content: ""; display: block; height: 3px; margin-top: 1cqw;
+    background: linear-gradient(#35e6e6 0 0) right / var(--charge, 0%) 100% no-repeat #eefafb30;
+  }
+  #lock { left: 0; top: 0; visibility: hidden; will-change: transform; }
+  #lock svg { position: absolute; width: var(--r); height: var(--r); left: calc(var(--r) / -2); top: calc(var(--r) / -2); overflow: visible; fill: none; stroke: #ffc37a; stroke-width: 2; }
+  #lock path { vector-effect: non-scaling-stroke; }
+  #message {
+    inset: 0; display: grid; place-content: center; text-align: center; padding: 8cqw; background: #0c181da0;
+    font-size: 8cqw; font-weight: 600;
+  }
+  #message:empty { display: none; }
+  #message small { font-size: max(13px, 3.8cqw); font-weight: 400; margin-top: 2cqw; }
+</style>
+</head>
+<body>
+<main id="stage" aria-label="NEBULA RIFT">
+  <div id="hud">
+    <h1>NEBULA RIFT</h1>
+    <div id="status">Menyiapkan</div>
+    <div id="speed"><span class="label">Kecepatan</span><span class="value">0</span> <span class="unit">km/j</span></div>
+    <div id="distance"><span class="label">Jarak tempuh</span><span class="value">0,00</span> <span class="unit">km</span></div>
+    <div id="target"><span class="label">Target</span> <span class="value">Mencari</span></div>
+    <div id="weapon"><span class="label">Senjata</span> <span class="value">Mengisi</span></div>
+    <div id="lock"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 1l7 7M20 1l-7 7M20 39l7-7M20 39l-7-7M1 20l7-7M1 20l7 7M39 20l-7-7M39 20l-7 7"/></svg></div>
+    <div id="message" role="status">Memuat</div>
+    <div id="controls">
+      <button id="restart" type="button" aria-label="Mulai ulang"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16 6.5A7 7 0 1 0 17 11M16.5 2v5h-5"/></svg></button>
+      <button id="pause" type="button" aria-label="Jeda"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 3v14M14 3v14"/></svg></button>
+    </div>
+  </div>
+</main>
+
+<script type="module">
+/* ============================================================================
+   THREE.JS DARI CDN. Module inline + import https berjalan di file:// tanpa server.
+============================================================================ */
+const VERSION = '0.188.0';
+const message = document.getElementById('message');
+const fail = (title, detail) => { message.innerHTML = `${title}<small>${detail}</small>`; };
+const THREE = await import(`https://cdn.jsdelivr.net/npm/three@${VERSION}/build/three.module.min.js`)
+  .catch(() => import(`https://esm.sh/three@${VERSION}`))
+  .catch(error => {
+    fail('Three.js gagal dimuat', 'Periksa koneksi internet, lalu muat ulang halaman ini.');
+    throw error;
+  });
+
+/* ============================================================================
+   KONFIGURASI
+   Dunia memanjang ke +Z dan periodik setiap `period`. Semua fungsi (sungai, noise,
+   terrain, ombak) punya periode yang sama, jadi z dan z + period identik.
+   Posisi di sungai = (z, lat, y); lat positif = +X = sisi kiri layar.
+============================================================================ */
+const CONFIG = {
+  seed: 41,
+  period: 5120,         // panjang dunia sebelum berulang (kelipatan 128 dan chunkLength)
+  chunkLength: 160,
+  chunksAhead: 7,
+  terrain: {
+    rows: 72,           // resolusi searah sungai per chunk
+    columns: 66,        // resolusi ke tiap sisi; rapat di dekat sungai, renggang di kejauhan
+    halfExtent: 680,
+    weights: { large: 1, medium: 1, fine: 1 }, // bobot tiga skala noise
+  },
+  treesPerChunk: 4200,  // x 32 chunk = sekitar 134 ribu pohon
+  snowLine: 92,         // ketinggian rata-rata garis salju
+  boatSpeed: 62,
+  fireRange: 130,
+  reload: 1.15,
+  enemyCount: 3,
+  viewDistance: 1080,
+  // Matahari rendah di depan: azimuth diukur dari arah perjalanan (+Z), dalam derajat.
+  sun: { elevation: 12, azimuth: 1, radius: 0.021, intensity: 9, ambient: 1.9 },
+  atmosphere: { density: 1.55, turbidity: 3.4, mieG: 0.78, intensity: 7.5, haze: 1 },
+  exposure: 1.05,
+  saturation: 1.28,
+  bloom: { threshold: 2, strength: 0.16, radius: 0.85 },
+};
+
+const COLOR = {
+  deepWater: 0x046673, water: 0x10a6a8, shallow: 0x6fd8c8, foam: 0xe6f5f8,
+  basalt: 0x23282d, ash: 0x6d757c, rust: 0x4f4a46, sand: 0x5d574c, stone: 0x6a6d6e, moss: 0x4a5636, snow: 0xf1f6fb, snowShade: 0xb4cbe0,
+  silver: 0xa7b1b8, graphite: 0x23292f, steel: 0x9aa5ad, bronze: 0x8a6a4a, cockpit: 0x063c48, engine: 0x12b8e6,
+  enemyHull: 0x353a42, enemyTrim: 0x8b4a24, enemyGlow: 0xff7a18,
+};
+
+const { clamp, lerp } = THREE.MathUtils;
+const TAU = Math.PI * 2;
+const REFLECTED = 1; // layer objek yang ikut terekam di pantulan lingkungan
+const breathe = () => new Promise(resolve => setTimeout(resolve, 0));
+const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const damp = (from, to, rate, dt) => lerp(from, to, 1 - Math.exp(-rate * dt));
+const mod = (a, n) => ((a % n) + n) % n;
+const rand = (a, b) => a + Math.random() * (b - a);
+const REDUCED_MOTION = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** Acak deterministik: seed sama, hasil sama. */
+function seededRandom(seed) {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/* ---- Pembantu geometri -------------------------------------------------- */
+/** Satu bagian model: geometri + warna + posisi + rotasi. */
+function part(geometry, color, position = [0, 0, 0], rotation = [0, 0, 0]) {
+  const g = geometry.index ? geometry.toNonIndexed() : geometry;
+  g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(...rotation)).setPosition(...position));
+  if (color !== null) {
+    const c = new THREE.Color(color), n = g.attributes.position.count, colors = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) c.toArray(colors, i * 3);
+    g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  }
+  return g;
+}
+
+/** Gabungkan beberapa part menjadi satu geometri (satu draw call). */
+function merge(parts) {
+  const out = new THREE.BufferGeometry();
+  for (const name of ['position', 'normal', 'uv', 'color'].filter(k => parts.every(g => g.attributes[k]))) {
+    const data = new Float32Array(parts.reduce((n, g) => n + g.attributes[name].array.length, 0));
+    let at = 0;
+    for (const g of parts) { data.set(g.attributes[name].array, at); at += g.attributes[name].array.length; }
+    out.setAttribute(name, new THREE.BufferAttribute(data, name === 'uv' ? 2 : 3));
+  }
+  return out;
+}
+
+const box = (x, y, z) => new THREE.BoxGeometry(x, y, z);
+const cylinder = (top, bottom, h, n = 16) => new THREE.CylinderGeometry(top, bottom, h, n);
+/** power > 1 = lebih terang dari putih; baru dipotong halus oleh tone mapping. */
+const additive = (color, opacity, power = 1) => new THREE.MeshBasicMaterial({
+  color: new THREE.Color(color).multiplyScalar(power), opacity, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+
+/* ============================================================================
+   1. NOISE GENERATOR: gradient noise yang periodik di sumbu Z.
+   Kurva quintic membuat nilai dan turunannya menyambung di setiap sel, dan indeks
+   sel Z di-wrap, sehingga batas pengulangan sama halusnya dengan titik lain.
+============================================================================ */
+class NoiseGenerator {
+  constructor(seed, period) {
+    this.period = period;
+    const random = seededRandom(seed), p = Array.from({ length: 256 }, (_, i) => i);
+    for (let i = 255; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [p[i], p[j]] = [p[j], p[i]]; }
+    this.perm = Uint8Array.from({ length: 512 }, (_, i) => p[i & 255]);
+    this.gx = Float32Array.from({ length: 256 }, (_, i) => Math.cos(i / 256 * TAU));
+    this.gz = Float32Array.from({ length: 256 }, (_, i) => Math.sin(i / 256 * TAU));
+  }
+
+  /** Noise satu lapis, kira-kira -1..1. Panjang gelombang dibulatkan agar pas dengan periode. */
+  sample(x, z, wavelength, layer = 0) {
+    const cells = Math.max(1, Math.round(this.period / wavelength)), f = cells / this.period;
+    x = x * f + layer * 37.7; z *= f;
+    const ix = Math.floor(x), iz = Math.floor(z), fx = x - ix, fz = z - iz, { perm, gx, gz } = this;
+    const z0 = mod(iz, cells), z1 = (z0 + 1) % cells;
+    const dot = (cx, cz, dx, dz) => { const h = perm[perm[(cx + layer * 17) & 255] + (cz & 255)]; return gx[h] * dx + gz[h] * dz; };
+    const u = fx * fx * fx * (fx * (fx * 6 - 15) + 10), v = fz * fz * fz * (fz * (fz * 6 - 15) + 10);
+    return 1.5 * lerp(lerp(dot(ix, z0, fx, fz), dot(ix + 1, z0, fx - 1, fz), u),
+      lerp(dot(ix, z1, fx, fz - 1), dot(ix + 1, z1, fx - 1, fz - 1), u), v);
+  }
+
+  /** Beberapa oktaf dijumlahkan. */
+  fbm(x, z, wavelength, octaves, layer = 0) {
+    let sum = 0, amp = 0.5;
+    for (let o = 0; o < octaves; o++, amp *= 0.5, wavelength *= 0.5) sum += amp * this.sample(x, z, wavelength, layer + o);
+    return sum;
+  }
+
+  /** Punggungan tajam, 0..1. */
+  ridge(x, z, wavelength, octaves, layer = 0) {
+    let sum = 0, amp = 0.6, total = 0;
+    for (let o = 0; o < octaves; o++, amp *= 0.45, wavelength *= 0.5) {
+      sum += amp * (1 - Math.min(1, Math.abs(this.sample(x, z, wavelength, layer + o)) * 1.5)) ** 2;
+      total += amp;
+    }
+    return sum / total;
+  }
+}
+
+/* ============================================================================
+   2. TEXTURE GENERATOR: semua tekstur dihitung di sini saat halaman dibuka.
+   Noise di-wrap di kedua sumbu, jadi setiap tekstur bisa diulang tanpa garis tepi.
+   Format peta terpaket (satu sampel untuk semua data):
+     R,G = kemiringan normal map, B = ketinggian/ambient occlusion, A = roughness.
+============================================================================ */
+class TextureGenerator {
+  constructor(seed, anisotropy) {
+    this.anisotropy = anisotropy;
+    this.random = seededRandom(seed);
+    this.table = Float32Array.from({ length: 4096 }, this.random);
+    this.cell = { near: 0, second: 0, id: 0, dx: 0, dy: 0 };
+  }
+
+  hash(x, y, layer) { return this.table[(Math.imul(x, 1619) + Math.imul(y, 31337) + Math.imul(layer, 6971)) & 4095]; }
+
+  /** Value noise 0..1 yang berulang setiap `cells` sel. */
+  noise(u, v, cells, layer = 0, cellsV = cells) {
+    const x = u * cells, y = v * cellsV, ix = Math.floor(x), iy = Math.floor(y);
+    let fx = x - ix, fy = y - iy;
+    fx = fx * fx * fx * (fx * (fx * 6 - 15) + 10); fy = fy * fy * fy * (fy * (fy * 6 - 15) + 10);
+    const x0 = mod(ix, cells), x1 = (x0 + 1) % cells, y0 = mod(iy, cellsV), y1 = (y0 + 1) % cellsV;
+    const a = this.hash(x0, y0, layer), b = this.hash(x1, y0, layer), c = this.hash(x0, y1, layer), d = this.hash(x1, y1, layer);
+    return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
+  }
+
+  fbm(u, v, cells, octaves, layer = 0) {
+    let sum = 0, amp = 0.5, total = 0;
+    for (let o = 0; o < octaves; o++, amp *= 0.5, cells *= 2) { sum += amp * this.noise(u, v, cells, layer + o); total += amp; }
+    return sum / total;
+  }
+
+  /** Worley: jarak ke titik terdekat dan kedua; dasar retakan, kerikil, dan buih. */
+  worley(u, v, cells, layer) {
+    const x = u * cells, y = v * cells, ix = Math.floor(x), iy = Math.floor(y), out = this.cell;
+    out.near = out.second = 9;
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+      const cx = mod(ix + i, cells), cy = mod(iy + j, cells);
+      const dx = ix + i + this.hash(cx, cy, layer) - x, dy = iy + j + this.hash(cx, cy, layer + 1) - y, d = Math.sqrt(dx * dx + dy * dy);
+      if (d < out.near) { out.second = out.near; out.near = d; out.id = this.hash(cx, cy, layer + 2); out.dx = dx; out.dy = dy; }
+      else if (d < out.second) out.second = d;
+    }
+    return out;
+  }
+
+  texture(data, width, height, srgb = false) {
+    const t = new THREE.DataTexture(data, width, height, THREE.RGBAFormat);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter;
+    t.generateMipmaps = true; t.anisotropy = this.anisotropy;
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    t.needsUpdate = true;
+    return t;
+  }
+
+  /** Buat peta terpaket. fn(u, v, out) mengisi out.h (tinggi 0..1) dan out.a; relief = tinggi / lebar ubin. */
+  packed(size, relief, fn) {
+    const height = new Float32Array(size * size), data = new Uint8Array(size * size * 4), out = { h: 0, a: 1 };
+    for (let y = 0, i = 0; y < size; y++) for (let x = 0; x < size; x++, i++) {
+      fn(x / size, y / size, out);
+      height[i] = out.h;
+      data[i * 4 + 2] = clamp(out.h, 0, 1) * 255; data[i * 4 + 3] = clamp(out.a, 0, 1) * 255;
+    }
+    this.normals(height, data, size, size, relief * size / 2, false);
+    return this.texture(data, size, size);
+  }
+
+  /** Asap dan api: B = gumpalan lembut, A = tekstur menggelembung untuk mengikis tepi. */
+  smoke() {
+    return this.packed(128, 0.35, (u, v, out) => {
+      out.h = clamp((this.fbm(u, v, 4, 5, 60) - 0.5) * 1.7 + 0.5, 0, 1);
+      out.a = 1 - this.worley(u, v, 7, 70).near * 0.75 - this.worley(u, v, 15, 74).near * 0.35;
+    });
+  }
+
+  /** Turunan ketinggian menjadi normal. full = isi juga kanal biru (normal map standar). */
+  normals(height, data, w, h, scale, full) {
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const nx = -(height[y * w + (x + 1) % w] - height[y * w + (x + w - 1) % w]) * scale;
+      const ny = -(height[((y + 1) % h) * w + x] - height[((y + h - 1) % h) * w + x]) * scale;
+      const l = 1 / Math.sqrt(nx * nx + ny * ny + 1), i = (y * w + x) * 4;
+      data[i] = (nx * l * 0.5 + 0.5) * 255; data[i + 1] = (ny * l * 0.5 + 0.5) * 255;
+      if (full) { data[i + 2] = (l * 0.5 + 0.5) * 255; data[i + 3] = 255; }
+    }
+  }
+
+  /** MACRO batu: massa besar dan variasi warna. */
+  rockMacro() {
+    return this.packed(256, 0.1, (u, v, o) => {
+      const warp = this.fbm(u, v, 4, 2, 10) * 0.25, ridge = 1 - Math.abs(this.fbm(u + warp, v, 3, 4, 14) * 2 - 1);
+      o.h = this.fbm(u, v + warp, 3, 5, 20) * 0.6 + ridge * ridge * 0.4;
+      o.a = this.fbm(u + 0.3, v, 5, 4, 30);
+    });
+  }
+
+  /** MESO batu: bidang patahan miring, retakan, lapisan. */
+  rockMeso() {
+    return this.packed(512, 0.075, (u, v, o) => {
+      const wu = u + (this.fbm(u, v, 6, 3, 40) - 0.5) * 0.09, wv = v + (this.fbm(u, v, 6, 3, 44) - 0.5) * 0.09;
+      let c = this.worley(wu, wv, 6, 50);
+      const crack = smooth(0, 0.07, c.second - c.near), plane = c.id * 0.5 + (c.dx * (c.id - 0.5) + c.dy * (0.5 - (c.id * 7 % 1))) * 0.5;
+      c = this.worley(wu, wv, 17, 60);
+      const chip = smooth(0, 0.09, c.second - c.near), small = c.id * 0.16 + (c.dx * (c.id - 0.5) + c.dy * (0.5 - (c.id * 5 % 1))) * 0.24;
+      const grain = this.fbm(u, v, 24, 4, 70);
+      o.h = 0.12 + (plane + small) * 0.72 + grain * 0.4 - (1 - crack) * 0.13 - (1 - chip) * 0.05;
+      o.a = 0.72 + grain * 0.26 + (1 - crack) * 0.15 - c.id * 0.1;
+    });
+  }
+
+  /** MICRO batu: pori vesikular dan butiran kasar. */
+  rockMicro() {
+    return this.packed(256, 0.05, (u, v, o) => {
+      const grain = this.fbm(u, v, 16, 4, 80), c = this.worley(u, v, 22, 90), pore = c.id > 0.45 ? smooth(0.34, 0.1, c.near) * c.id : 0;
+      o.h = 0.32 + grain * 0.68 - pore * 0.55;
+      o.a = 0.75 + grain * 0.2 + pore * 0.1;
+    });
+  }
+
+  /** Kerikil pantai; A = rona tiap batu. */
+  gravel() {
+    return this.packed(512, 0.05, (u, v, o) => {
+      const wu = u + (this.noise(u, v, 40, 100) - 0.5) * 0.01, wv = v + (this.noise(u, v, 40, 101) - 0.5) * 0.01;
+      let c = this.worley(wu, wv, 34, 110);
+      const fine = Math.max(0, 1 - c.near * 1.5) * 0.4, fineTone = c.id;
+      c = this.worley(wu, wv, 13, 120);
+      const big = c.id > 0.35 ? Math.sqrt(Math.max(0, 1 - (c.near / (0.28 + c.id * 0.24)) ** 2)) * (0.45 + c.id * 0.5) : 0;
+      o.h = Math.max(big, fine) * 0.85 + this.fbm(u, v, 48, 2, 130) * 0.15;
+      o.a = big > fine ? c.id : fineTone * 0.7;
+    });
+  }
+
+  /** Permukaan lunak: dipakai lumut dan salju. */
+  ground() {
+    return this.packed(256, 0.035, (u, v, o) => {
+      o.h = this.fbm(u, v, 5, 6, 140);
+      o.a = this.fbm(u, v, 28, 3, 150);
+    });
+  }
+
+  /** Riak air (RG normal, B tinggi) dan pola buih (A). */
+  water() {
+    return this.packed(256, 0.075, (u, v, o) => {
+      const wu = u + (this.noise(u, v, 4, 160) - 0.5) * 0.12, wv = v + (this.noise(u, v, 4, 161) - 0.5) * 0.12;
+      const crest = (cx, cy, l) => { const n = this.noise(wu, wv, cx, l, cy); return n * n * (1.6 - 0.6 * n); };
+      o.h = crest(5, 8, 162) * 0.5 + crest(11, 9, 163) * 0.28 + crest(19, 24, 164) * 0.14 + this.noise(u, v, 48, 165) * 0.08;
+      const a = this.worley(wu, wv, 9, 170), net = smooth(0.32, 0.02, a.second - a.near), b = this.worley(wu, wv, 23, 180);
+      o.a = clamp(net * 0.75 + smooth(0.4, 0.05, b.second - b.near) * 0.45 * this.fbm(u, v, 5, 2, 190) * 2, 0, 1);
+    });
+  }
+
+  /** Logam mesin: alur bubut melingkar pada normal dan roughness. */
+  machined() {
+    const S = 256, height = new Float32Array(S * S), normal = new Uint8Array(S * S * 4), surface = new Uint8Array(S * S * 4);
+    for (let y = 0, i = 0; y < S; y++) for (let x = 0; x < S; x++, i++) {
+      const groove = this.noise(x / S, y / S, 3, 200, 128), stain = this.fbm(x / S, y / S, 5, 4, 210);
+      height[i] = groove;
+      surface.set([0, clamp(0.24 + groove * 0.16 + stain * 0.3, 0, 1) * 255, 255, 255], i * 4);
+    }
+    this.normals(height, normal, S, S, 0.12, true);
+    return { normal: this.texture(normal, S, S), surface: this.texture(surface, S, S) };
+  }
+
+  /** Cat lambung: panel, baut, dan goresan digambar di canvas, lalu diubah menjadi peta PBR.
+      Sumbu x = keliling lambung (0.25 = geladak, 0.75 = lunas), sumbu y = buritan ke haluan. */
+  hullPaint() {
+    const W = 1024, H = 1024, R = this.random, layer = fill => {
+      const c = Object.assign(document.createElement('canvas'), { width: W, height: H }).getContext('2d', { willReadFrequently: true });
+      c.fillStyle = fill; c.fillRect(0, 0, W, H);
+      return c;
+    };
+    const color = layer('#a7b1b8'), relief = layer('#808080'), rough = layer('#4a4a4a');
+    // s = jarak keliling dari garis tengah geladak; digambar simetris kiri dan kanan.
+    const sides = (ctx, draw) => { for (const m of [-1, 1]) for (const shift of [-W, 0, W]) { ctx.save(); ctx.translate(0.25 * W + shift, 0); ctx.scale(m, 1); draw(ctx); ctx.restore(); } };
+    const area = (ctx, fill, s0, v0, s1, v1) => { ctx.fillStyle = fill; sides(ctx, c => c.fillRect(s0 * W, v0 * H, (s1 - s0) * W, (v1 - v0) * H)); };
+    const line = (points, width = 3) => {
+      for (const [ctx, style, w] of [[color, '#20272d', width], [relief, '#202020', width + 1], [rough, '#b0b0b0', width + 1]]) {
+        ctx.strokeStyle = style; ctx.lineWidth = w; ctx.lineJoin = 'round';
+        sides(ctx, c => { c.beginPath(); points.forEach(([s, v], i) => c[i ? 'lineTo' : 'moveTo'](s * W, v * H)); c.stroke(); });
+      }
+    };
+    for (const [fill, ...r] of [['#23292f', 0.285, 0, 0.5, 1], ['#23292f', 0, 0.905, 0.5, 1], ['#2a3138', 0, 0.1, 0.05, 0.37], ['#2a3138', 0.13, 0.42, 0.2, 0.6], ['#0d8f99', 0.272, 0, 0.285, 0.905]]) area(color, fill, ...r);
+    area(rough, '#6c6c6c', 0.285, 0, 0.5, 1);
+    for (let i = 0; i < 60; i++) { // rona tiap panel sedikit berbeda
+      const s = R() * 0.27, v = R() * 0.9;
+      area(color, `rgba(${R() < 0.5 ? '255,255,255' : '20,30,40'},${R() * 0.05})`, s, v, s + 0.05 + R() * 0.1, v + 0.04 + R() * 0.12);
+    }
+    for (const v of [0.06, 0.2, 0.37, 0.52, 0.66, 0.79, 0.905]) line([[0, v], [0.12, v], [0.15, v + 0.012], [0.5, v + 0.012]]);
+    line([[0.075, 0], [0.075, 0.2], [0.11, 0.24], [0.11, 0.66], [0.05, 0.79], [0.05, 0.905]]);
+    line([[0.2, 0], [0.2, 0.905]]); line([[0.285, 0], [0.285, 1]], 4); line([[0.38, 0], [0.38, 0.8]]);
+    for (const [s, v, w, h] of [[0.125, 0.09, 0.05, 0.07], [0.13, 0.42, 0.07, 0.07], [0.215, 0.24, 0.045, 0.09], [0.215, 0.55, 0.04, 0.08], [0.07, 0.69, 0.05, 0.06]])
+      line([[s, v], [s + w, v], [s + w, v + h], [s, v + h], [s, v]], 2);
+    for (let v = 0.11; v < 0.36; v += 0.018) line([[0, v], [0.04, v]], 4); // kisi pendingin geladak
+    for (const v of [0.075, 0.215, 0.385, 0.535, 0.675, 0.805]) for (let s = 0.02; s < 0.28; s += 0.02)
+      for (const [ctx, fill] of [[color, '#5a646c'], [relief, '#a8a8a8']]) { ctx.fillStyle = fill; sides(ctx, c => { c.beginPath(); c.arc(s * W, v * H, 2, 0, TAU); c.fill(); }); }
+    for (let i = 0; i < 900; i++) { // goresan halus, sebagian besar searah laju
+      const x = R() * W, y = R() * H, a = Math.PI / 2 + (R() - 0.5) * (R() < 0.8 ? 0.35 : 2.5), l = 8 + R() ** 2 * 110, alpha = 0.08 + R() * 0.22;
+      for (const [ctx, rgb, k] of [[relief, '40,40,40', 1], [rough, '220,220,220', 1.4], [color, '225,235,240', 0.45]]) {
+        ctx.strokeStyle = `rgba(${rgb},${alpha * k})`; ctx.lineWidth = 0.7 + (i % 3) * 0.3;
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); ctx.stroke();
+      }
+    }
+    const map = new THREE.CanvasTexture(color.canvas);
+    map.flipY = false; map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = this.anisotropy;
+    map.wrapS = map.wrapT = THREE.RepeatWrapping;
+    const h = relief.getImageData(0, 0, W, H).data, r = rough.getImageData(0, 0, W, H).data;
+    const height = new Float32Array(W * H), normal = new Uint8Array(W * H * 4), surface = new Uint8Array(W * H * 4);
+    for (let i = 0; i < W * H; i++) {
+      height[i] = h[i * 4] / 255;
+      const smudge = this.fbm((i % W) / W, Math.floor(i / W) / H, 7, 2, 220);
+      surface[i * 4 + 1] = clamp(r[i * 4] / 255 + (smudge - 0.5) * 0.28, 0, 1) * 255; surface[i * 4 + 2] = 215; surface[i * 4 + 3] = 255;
+    }
+    this.normals(height, normal, W, H, 1.6, true);
+    return { map, normal: this.texture(normal, W, H), surface: this.texture(surface, W, H) };
+  }
+}
+
+/* ============================================================================
+   3. MATERIAL LIBRARY: satu instance per material, dipakai bersama semua objek.
+============================================================================ */
+/** Skala tekstur = ubin per satuan jarak. Jumlah ubin per periode dibulatkan agar tekstur ikut menyambung. */
+const tiles = size => (Math.round(CONFIG.period / size) / CONFIG.period).toFixed(10);
+
+const ROCK_GLSL = /* glsl */`
+  uniform sampler2D tMacro, tMeso, tMicro, tGravel, tGround;
+  uniform vec3 uBasalt, uAsh, uRust, uSand, uStone, uMoss, uSnow, uSnowShade;
+  #ifdef COLUMN
+    varying float vColumn;
+  #endif
+  varying vec3 vGlobal, vGround; // vGround: pantai, lumut, tinggi di atas garis salju
+
+  // Triplanar: proyeksi dari sumbu X, Y, Z dengan bobot normal dunia. Sumbu berbobot nol dilewati.
+  vec4 triplanar(sampler2D map, float scale, vec3 w, vec3 dx, vec3 dy, out vec3 bump) {
+    vec3 p = vGlobal * scale; dx *= scale; dy *= scale;
+    #ifdef COLUMN // serat batu memanjang vertikal, berbeda di tiap kolom
+      p.y = p.y * .2 + vColumn; dx.y *= .2; dy.y *= .2;
+    #endif
+    vec4 sum = vec4(0.); bump = vec3(0.);
+    if (w.x > 0.) { vec4 s = textureGrad(map, p.zy, dx.zy, dy.zy); sum += s * w.x; s.xy = s.xy * 2. - 1.; bump += w.x * vec3(0., s.y, s.x); }
+    if (w.y > 0.) { vec4 s = textureGrad(map, p.xz, dx.xz, dy.xz); sum += s * w.y; s.xy = s.xy * 2. - 1.; bump += w.y * vec3(s.x, 0., s.y); }
+    if (w.z > 0.) { vec4 s = textureGrad(map, p.xy, dx.xy, dy.xy); sum += s * w.z; s.xy = s.xy * 2. - 1.; bump += w.z * vec3(s.x, s.y, 0.); }
+    return sum;
+  }`;
+
+const ROCK_SURFACE = () => /* glsl */`
+  vec3 tint = diffuseColor.rgb, N = normalize(inverseTransformDirection(normal, viewMatrix));
+  float dist = length(vViewPosition);
+  vec3 w = max(abs(N) - .36, 0.); w *= w; w /= w.x + w.y + w.z;
+  vec3 dx = dFdx(vGlobal), dy = dFdy(vGlobal), bump, b;
+
+  // Tiga skala batu: macro selalu, meso (ubinnya membesar di kejauhan), micro hanya di dekat kamera.
+  vec4 macro = triplanar(tMacro, ${tiles(170)}, w, dx, dy, b); bump = b * .55;
+  float far = smoothstep(70., 280., dist), near = 1. - smoothstep(14., 55., dist);
+  vec4 meso = vec4(0.);
+  if (far < 1.) { meso += triplanar(tMeso, ${tiles(13)}, w, dx, dy, b) * (1. - far); bump += b * 1.15 * (1. - far); }
+  if (far > 0.) { meso += triplanar(tMeso, ${tiles(71)}, w, dx, dy, b) * far; bump += b * .9 * far; }
+  vec4 micro = vec4(0., 0., .5, .85);
+  if (near > 0.) { micro = mix(micro, triplanar(tMicro, ${tiles(2.3)}, w, dx, dy, b), near); bump += b * .7 * near; }
+
+  vec3 albedo = mix(uBasalt, uAsh, smoothstep(.2, 1., meso.b * .7 + macro.b * .5));
+  albedo = mix(albedo, uRust, smoothstep(.5, .75, macro.a) * .35);
+  albedo *= (.6 + .8 * micro.b) * tint;
+  float occlusion = mix(.4, 1., smoothstep(.05, .5, meso.b)) * mix(.75, 1., smoothstep(.2, .5, micro.b));
+  float rough = clamp(mix(meso.a, micro.a, near * .5), .6, 1.);
+  vec3 bumped = normalize(N + bump);
+
+  vec4 soft = textureGrad(tGround, vGlobal.xz * ${tiles(9)}, dx.xz * ${tiles(9)}, dy.xz * ${tiles(9)});
+  vec3 softBump = vec3(soft.x * 2. - 1., 0., soft.y * 2. - 1.);
+
+  // Lumut tumbuh di permukaan landai, menyisakan batu yang menonjol.
+  float moss = smoothstep(.35, .65, vGround.y + (soft.b - meso.b) * .7) * smoothstep(.62, .84, bumped.y);
+  albedo = mix(albedo, uMoss * (.45 + soft.b * .7 + soft.a * .5), moss);
+  bump = mix(bump, softBump * 1.3 + bump * .25, moss); rough = mix(rough, .95, moss); occlusion = mix(occlusion, .75 + soft.b * .3, moss);
+
+  // Pantai: kerikil dan pasir.
+  if (vGround.x > .01) {
+    vec4 g = textureGrad(tGravel, vGlobal.xz * ${tiles(4.6)}, dx.xz * ${tiles(4.6)}, dy.xz * ${tiles(4.6)});
+    float beach = smoothstep(.3, .7, vGround.x + (g.b - meso.b) * .5);
+    vec3 shore = mix(uSand, uStone * (.4 + g.a * 1.1), smoothstep(.18, .42, g.b + macro.b * .25 - .1));
+    albedo = mix(albedo, shore * (.45 + .75 * g.b), beach);
+    bump = mix(bump, vec3(g.x * 2. - 1., 0., g.y * 2. - 1.) * 1.1, beach); rough = mix(rough, .88, beach); occlusion = mix(occlusion, smoothstep(-.1, .4, g.b), beach);
+  }
+
+  ${SnowSystem.GLSL}
+
+  // Batu basah di garis air: lebih gelap dan mengilap.
+  float wet = smoothstep(.75, .1, vGlobal.y + (macro.b - .5) * .6);
+  albedo *= mix(1., .5, wet); rough = mix(rough, .5, wet * .85);
+
+  diffuseColor.rgb = albedo;
+  roughnessFactor = rough;
+  normal = normalize((viewMatrix * vec4(normalize(N + bump), 0.)).xyz);`;
+
+class MaterialLibrary {
+  constructor(textures) {
+    const color = c => ({ value: new THREE.Color(c) }), map = t => ({ value: t });
+    this.waterMap = textures.water();
+    this.smokeMap = textures.smoke();
+    const uniforms = {
+      tMacro: map(textures.rockMacro()), tMeso: map(textures.rockMeso()), tMicro: map(textures.rockMicro()), tGravel: map(textures.gravel()), tGround: map(textures.ground()),
+      uBasalt: color(COLOR.basalt), uAsh: color(COLOR.ash), uRust: color(COLOR.rust), uSand: color(COLOR.sand), uStone: color(COLOR.stone), uMoss: color(COLOR.moss),
+      uSnow: color(COLOR.snow), uSnowShade: color(COLOR.snowShade),
+    };
+    const rock = (flatShading, column) => {
+      const m = new THREE.MeshStandardMaterial({ flatShading, metalness: 0 });
+      if (column) m.defines.COLUMN = '';
+      m.onBeforeCompile = shader => {
+        Object.assign(shader.uniforms, uniforms);
+        AtmosphericScattering.apply(shader);
+        shader.vertexShader = shader.vertexShader
+          .replace('#include <common>', `#include <common>
+            varying vec3 vGlobal, vGround;
+            #ifdef COLUMN
+              varying float vColumn;
+            #endif
+            #ifndef USE_INSTANCING
+              attribute vec3 aGround;
+            #endif`)
+          .replace('#include <begin_vertex>', `#include <begin_vertex>
+            // Koordinat dalam periode dunia (sebelum chunk digeser), jadi tekstur tidak pernah bergeser.
+            #ifdef USE_INSTANCING
+              vGlobal = (instanceMatrix * vec4(position, 1.)).xyz; vGround = vec3(0., .5, -999.);
+            #endif
+            #ifdef COLUMN
+              vColumn = fract(sin(dot(instanceMatrix[3].xz, vec2(12.9898, 4.1414))) * 437.58) * 8.;
+            #endif
+            #ifdef USE_INSTANCING
+            #else
+              vGlobal = position; vGround = aGround;
+            #endif`);
+        shader.fragmentShader = shader.fragmentShader
+          .replace('#include <common>', `#include <common>\n${ROCK_GLSL}`)
+          .replace('#include <normal_fragment_maps>', ROCK_SURFACE())
+          .replace('#include <aomap_fragment>', `
+            reflectedLight.indirectDiffuse *= occlusion; reflectedLight.indirectSpecular *= occlusion * occlusion;
+            reflectedLight.directDiffuse *= mix(1., occlusion, .45);
+            reflectedLight.directSpecular = min(reflectedLight.directSpecular * .5, vec3(.35)); // redam silau saat menghadap matahari`);
+      };
+      return m;
+    };
+    this.rock = rock(false);  // terrain
+    this.column = rock(true, true); // kolom basal (instanced)
+    this.stone = rock(true);        // batu lepas (instanced)
+    this.foliage = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
+    this.foliage.onBeforeCompile = AtmosphericScattering.apply;
+
+    const paint = textures.hullPaint(), machined = textures.machined();
+    this.hull = new THREE.MeshPhysicalMaterial({
+      map: paint.map, normalMap: paint.normal, roughnessMap: paint.surface, metalnessMap: paint.surface, roughness: 1, metalness: 0.9,
+      clearcoat: 1, clearcoatRoughness: 0.07,
+    });
+    this.trim = new THREE.MeshPhysicalMaterial({ vertexColors: true, normalMap: machined.normal, normalScale: new THREE.Vector2(0.15, 0.15), roughness: 0.38, metalness: 0.7, clearcoat: 0.8, clearcoatRoughness: 0.12 });
+    this.metal = new THREE.MeshStandardMaterial({ vertexColors: true, normalMap: machined.normal, roughnessMap: machined.surface, metalnessMap: machined.surface, roughness: 1, metalness: 1 });
+    this.enemy = new THREE.MeshStandardMaterial({ vertexColors: true, normalMap: machined.normal, normalScale: new THREE.Vector2(0.4, 0.4), roughness: 0.42, metalness: 0.65 });
+    this.glass = new THREE.MeshPhysicalMaterial({ color: COLOR.cockpit, roughness: 0.04, metalness: 0.1, clearcoat: 1, clearcoatRoughness: 0.02, transparent: true });
+    this.glass.onBeforeCompile = shader => { // makin miring sudut pandang, makin memantul dan makin pekat
+      shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
+        diffuseColor.a = mix(.58, .98, pow(1. - abs(dot(normal, normalize(vViewPosition))), 2.5));
+        #include <opaque_fragment>`);
+    };
+    this.debris = new THREE.MeshStandardMaterial({ color: COLOR.enemyTrim, flatShading: true, roughness: 0.6, metalness: 0.3 });
+    for (const m of [this.hull, this.trim, this.metal, this.enemy]) m.onBeforeCompile = AtmosphericScattering.apply;
+    this.glow = new THREE.MeshBasicMaterial({ vertexColors: true });
+    this.glow.color.setScalar(2.4); // emisif HDR
+  }
+
+  /** Pantulan dinamis untuk permukaan mengilap di sekitar kapal. */
+  setReflection(texture) {
+    for (const m of [this.hull, this.trim, this.metal, this.glass]) m.envMap = texture;
+    this.hull.envMapIntensity = this.trim.envMapIntensity = 1.15; this.metal.envMapIntensity = 1.3; this.glass.envMapIntensity = 1.5;
+  }
+}
+
+/* ============================================================================
+   4. RIVER PATH: garis tengah berbentuk S dari harmonik bulat, jadi pasti menyambung.
+============================================================================ */
+class RiverPath {
+  constructor(noise, period) {
+    this.noise = noise;
+    this.period = period;
+    this.waves = [[80, 6, 0], [24, 11, 1.7], [60, 3, 0.6]].map(([amp, n, phase]) => ({ amp, k: n * TAU / period, phase }));
+  }
+
+  /** Titik tengah sungai: x, kemiringan dx/dz, cos arah, dan kelengkungan (positif = belok ke +X). */
+  sample(z, out = {}) {
+    let x = 0, slope = 0, bend = 0;
+    for (const { amp, k, phase } of this.waves) {
+      const s = Math.sin(z * k + phase), c = Math.cos(z * k + phase);
+      x += amp * s; slope += amp * k * c; bend -= amp * k * k * s;
+    }
+    out.x = x; out.slope = slope;
+    out.cos = 1 / Math.sqrt(1 + slope * slope);
+    out.curve = bend * out.cos ** 3;
+    return out;
+  }
+
+  halfWidth(z) { return 16.5 + 2.6 * this.noise.sample(0, z, 260, 40); }
+  heading(z) { return Math.atan(this.sample(z, this._t ??= {}).slope); }
+  /** Maju sejauh `length` menyusuri sungai; mengembalikan z baru. */
+  advance(z, length) { return z + length * this.sample(z, this._t ??= {}).cos; }
+
+  place(z, lat, y, out) {
+    const p = this.sample(z, this._t ??= {});
+    return out.set(p.x + lat * p.cos, y, z - lat * p.slope * p.cos);
+  }
+}
+
+
+/* ============================================================================
+   5. TERRAIN GENERATOR: ketinggian, zona, kolom basal, dan batu.
+============================================================================ */
+class TerrainGenerator {
+  constructor(noise, path, snow, materials) {
+    this.noise = noise; this.path = path; this.snow = snow; this.materials = materials;
+    this.hexagon = new THREE.CylinderGeometry(0.95, 1, 1, 6).translate(0, -0.5, 0).rotateY(Math.PI / 6);
+    this.pebble = new THREE.IcosahedronGeometry(1, 0);
+    this.boulder = new THREE.IcosahedronGeometry(1, 2);
+    const p = this.boulder.attributes.position, v = new THREE.Vector3();
+    for (let i = 0; i < p.count; i++) { // bongkah: bola yang dipotong bidang-bidang acak
+      v.fromBufferAttribute(p, i);
+      let cut = 1;
+      for (let k = 0; k < 9; k++) {
+        const a = k * 2.4, y = 1 - (k + 0.5) / 4.5, r = Math.sqrt(1 - y * y), d = v.x * Math.cos(a) * r + v.y * y + v.z * Math.sin(a) * r;
+        if (d > 0.01) cut = Math.min(cut, (0.68 + (k * 0.37 % 0.22)) / d);
+      }
+      p.setXYZ(i, v.x * cut, v.y * cut, v.z * cut);
+    }
+    const { columns, halfExtent } = CONFIG.terrain;
+    this.offsets = Array.from({ length: columns * 2 + 1 }, (_, i) => {
+      const t = i / columns - 1;
+      return Math.sign(t) * halfExtent * (0.13 * Math.abs(t) + 0.87 * Math.abs(t) ** 2.6);
+    });
+  }
+
+  /** Bentuk lembah di satu titik: jarak ke tepi air dan ukuran pantai serta tebing di sana. */
+  valley(x, z, out = {}) {
+    const river = this.path.sample(z, this._r ??= {}), dx = x - river.x, side = dx < 0 ? 0 : 1;
+    out.half = this.path.halfWidth(z);
+    out.edge = Math.abs(dx) * river.cos - out.half; // negatif = di dalam sungai
+    out.steep = smooth(-0.22, 0.2, this.noise.sample(side * 900, z, 330, 50)); // 0 = lereng landai, 1 = dinding tebing
+    out.beach = 8 + 6 * (1 + this.noise.sample(side * 900, z, 150, 53)) * (1.3 - out.steep * 0.7);
+    out.cliffWidth = lerp(62, 15, out.steep);
+    out.cliffHeight = lerp(11, 33, out.steep) + 12 * this.noise.sample(side * 900, z, 210, 56);
+    return out;
+  }
+
+  height(x, z) {
+    const { noise } = this, { weights } = CONFIG.terrain, v = this.valley(x, z, this._v ??= {}), { edge, beach } = v;
+    if (edge < 0) return -6 * (1 - ((edge + v.half) / v.half) ** 2) + noise.sample(x, z, 14, 30) * 0.25 * weights.fine;
+
+    const shore = smooth(0, beach, edge) * 2.1;                                   // tepi sungai dan pantai
+    const slope = smooth(beach * 0.6, beach + v.cliffWidth * 0.6, edge);           // lereng berbatu
+    const cliff = smooth(beach * 0.8, beach + v.cliffWidth, edge);                 // tebing curam
+    const far = clamp((edge - beach - v.cliffWidth * 0.75) / 400, 0, 1), rise = far * far * (3 - 2 * far) * 0.55 + far * 0.45; // gunung
+
+    // Skala besar: massa gunung. Skala menengah: punggungan dan lembah. Skala halus: bebatuan.
+    const large = smooth(-0.3, 0.42, noise.fbm(x, z, 560, 2, 1)) * weights.large;
+    const medium = noise.ridge(x + noise.sample(x, z, 200, 9) * 30, z, 210, 4, 5) * weights.medium;
+    const fine = noise.fbm(x, z, 26, 2, 12) * weights.fine, rubble = edge < 90 ? noise.sample(x, z, 8.5, 18) * weights.fine : 0;
+
+    return shore + cliff * v.cliffHeight
+      + cliff * noise.sample(x, z, 75, 16) * 5 * weights.medium
+      + rise * (24 + large * 200 + medium * (45 + 100 * large))
+      + fine * (0.35 + slope * 2.2 + rise * 8) + rubble * slope * 0.8 * smooth(90, 50, edge);
+  }
+
+  /** Peta ketinggian kasar seluruh dunia, bahan bayangan pegunungan jarak jauh. */
+  heightGrid() {
+    const cell = CONFIG.period / 384, width = 130, depth = 384, x0 = -cell * (width - 1) / 2, data = new Float32Array(width * depth);
+    for (let j = 0; j < depth; j++) for (let i = 0; i < width; i++) data[j * width + i] = this.height(x0 + i * cell, j * cell);
+    return { data, width, depth, cell, x0 };
+  }
+
+  /** Data zona per vertex: [pantai, lumut, tinggi terhadap garis salju]. Detail tepinya dihaluskan di shader.
+      Memakai hasil valley() dari height(x, z) yang harus dipanggil tepat sebelumnya. */
+  ground(x, y, z, out, at) {
+    const v = this._v, patch = this.noise.sample(x, z, 70, 22), snow = y - this.snow.line(x, z);
+    out[at] = 1 - smooth(v.beach * 0.55, v.beach * 1.5, v.edge);
+    out[at + 1] = clamp(0.62 + patch * 0.5, 0, 1) * smooth(-10, -50, snow) * smooth(v.beach * 0.5, v.beach * 1.2, v.edge);
+    out[at + 2] = snow;
+  }
+
+  /** Permukaan satu chunk. Semua sampel memakai koordinat dunia global. */
+  buildChunk(index) {
+    const { rows } = CONFIG.terrain, width = this.offsets.length, step = CONFIG.chunkLength / rows, z0 = index * CONFIG.chunkLength;
+    // Satu baris tambahan di kedua ujung agar normal di batas chunk sama dengan tetangganya.
+    const total = (rows + 3) * width, position = new Float32Array(total * 3), zones = new Float32Array(total * 3), all = [], inner = [];
+    for (let r = 0; r < rows + 3; r++) {
+      const z = z0 + (r - 1) * step, river = this.path.sample(z);
+      for (let c = 0; c < width; c++) {
+        const i = r * width + c, x = river.x + this.offsets[c], y = this.height(x, z);
+        position[i * 3] = x; position[i * 3 + 1] = y; position[i * 3 + 2] = z;
+        this.ground(x, y, z, zones, i * 3);
+        if (r < rows + 2 && c < width - 1) {
+          const quad = (r + c) % 2 ? [i, i + width, i + 1, i + 1, i + width, i + width + 1] : [i, i + width, i + width + 1, i, i + width + 1, i + 1];
+          all.push(...quad);
+          if (r >= 1 && r <= rows) inner.push(...quad);
+        }
+      }
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(position, 3));
+    geometry.setAttribute('aGround', new THREE.BufferAttribute(zones, 3));
+    geometry.setIndex(all);
+    geometry.computeVertexNormals();
+    geometry.setIndex(inner);
+    const mesh = new THREE.Mesh(geometry, this.materials.rock);
+    mesh.castShadow = mesh.receiveShadow = true;
+    return mesh;
+  }
+
+  /** Kolom basal segi enam: menempel di dinding tebing, tingginya mengikuti terrain di belakangnya. */
+  buildColumns(index) {
+    const SPACING = 3.2, perChunk = CONFIG.chunkLength / SPACING, items = [], v = {}, river = {};
+    const random = seededRandom(CONFIG.seed * 1000 + index);
+    for (let i = 0; i < perChunk; i++) for (const side of [-1, 1]) for (let row = 0; row < 7; row++) {
+      const chance = random(), shade = random(), z = index * CONFIG.chunkLength + (i + (row % 2) / 2) * SPACING;
+      this.path.sample(z, river);
+      this.valley(river.x + side * 50, z, v);
+      const cluster = v.steep + this.noise.sample(side * 400, z, 48, 60) * 0.5;
+      if (cluster < 0.55 || (row === 0 && chance < 0.35)) continue;
+      const at = edge => river.x + side * (v.half + edge) / river.cos, edge = v.beach * 0.95 + row * 2.75;
+      const top = this.height(at(edge + 5.5), z) + (chance - 0.4) * 3.4 - (row === 0 ? 2 + shade * 5 : 0);
+      const base = this.height(at(edge - 2.5), z) - 2.5;
+      if (top - base < 2.5) continue;
+      items.push({ x: at(edge), y: top, z, yaw: Math.atan(river.slope), size: 1.96 / Math.sqrt(river.cos), tall: top - base, shade: 0.6 + shade * 0.85 });
+    }
+    return this.instances(this.hexagon, items, true, this.materials.column);
+  }
+
+  /** Batu lepas di pantai dan air dangkal: bongkah besar rinci, kerikil sederhana. */
+  buildRocks(index) {
+    const random = seededRandom(CONFIG.seed * 2000 + index), big = [], small = [], v = {};
+    for (let i = 0; i < 300; i++) {
+      const z = (index + random()) * CONFIG.chunkLength, side = random() < 0.5 ? -1 : 1, river = this.path.sample(z);
+      this.valley(river.x + side * 50, z, v);
+      const edge = lerp(-1.8, v.beach + 4, random()), x = river.x + side * (v.half + edge) / river.cos, size = 0.2 + random() ** 5 * 2.6;
+      (size > 0.75 ? big : small).push({ x, y: this.height(x, z) + size * 0.12, z, yaw: random() * TAU, size, tall: size * (0.55 + random() * 0.4), shade: 0.8 + random() * 0.7 });
+    }
+    return [this.instances(this.boulder, big), this.instances(this.pebble, small, false)];
+  }
+
+  instances(geometry, items, shadow = true, material = this.materials.stone) {
+    const mesh = new THREE.InstancedMesh(geometry, material, Math.max(1, items.length)), o = new THREE.Object3D(), c = new THREE.Color();
+    mesh.count = items.length;
+    items.forEach((t, i) => {
+      o.position.set(t.x, t.y, t.z); o.rotation.y = t.yaw; o.scale.set(t.size, t.tall, t.size);
+      o.updateMatrix();
+      mesh.setMatrixAt(i, o.matrix);
+      mesh.setColorAt(i, c.setScalar(t.shade));
+    });
+    mesh.castShadow = shadow;
+    mesh.receiveShadow = true;
+    return mesh;
+  }
+}
+
+/* ============================================================================
+   6. SNOW SYSTEM: aturan salju, dipakai bersama oleh terrain, shader, dan vegetasi.
+============================================================================ */
+class SnowSystem {
+  constructor(noise) { this.noise = noise; }
+
+  /** Ketinggian garis salju di satu tempat; berubah perlahan supaya tidak pernah lurus mendatar. */
+  line(x, z) { return CONFIG.snowLine + this.noise.fbm(x, z, 240, 2, 80) * 34; }
+
+  /** Pohon berhenti jauh di bawah salju terendah yang mungkin. */
+  allowsTrees(x, y, z) { return y < this.line(x, z) - 24; }
+
+  // Dua syarat: cukup tinggi (vGround.z, diacak noise) dan cukup landai (normal dunia).
+  static GLSL = /* glsl */`
+    if (vGround.z > -24.) {
+      float cover = smoothstep(-4., 14., vGround.z + (macro.b - .5) * 34. + (soft.b - .5) * 14. + (.5 - meso.b) * 8.);
+      vec3 lean = normalize(N + bump * .55);
+      float snow = cover * smoothstep(.5, .68, lean.y + (soft.b - .5) * .12 + smoothstep(20., 110., vGround.z) * .08);
+      vec3 powder = mix(uSnowShade, uSnow, smoothstep(.25, .7, soft.b + lean.y * .3 - .15) * .6 + smoothstep(0., 80., vGround.z) * .4);
+      albedo = mix(albedo, powder * (.9 + soft.a * .14), snow);
+      bump = mix(bump, softBump * .8 + bump * .22, snow); rough = mix(rough, .82 + soft.a * .12, snow); occlusion = mix(occlusion, 1., snow);
+    }`;
+}
+
+/* ============================================================================
+   7. WATER SYSTEM: warna kedalaman, riak dari normal map bergerak, pantulan, buih.
+============================================================================ */
+const WAVES = [ // [amplitudo, jumlah gelombang per periode, arah x, kecepatan]; dipakai shader dan kapal
+  [0.17, 176, 0.09, 1.9], [0.1, 371, -0.21, 2.7],
+];
+
+class WaterSystem {
+  constructor(path, terrain, map) {
+    this.path = path; this.terrain = terrain;
+    const color = c => ({ value: new THREE.Color(c) });
+    this.scroll = [0, 1, 2].map(() => new THREE.Vector2());
+    this.uniforms = {
+      tWater: { value: map }, uScroll: { value: this.scroll }, uTime: { value: 0 }, uBoatZ: { value: 0 }, uWake: { value: new Float32Array(16) },
+      uImpact: { value: Array.from({ length: 6 }, () => new THREE.Vector4(0, 0, -100, 0)) }, // x, z, waktu benturan, kekuatan
+      uDeep: color(COLOR.deepWater), uWater: color(COLOR.water), uShallow: color(COLOR.shallow), uFoam: color(COLOR.foam),
+    };
+    this.buildMaterial();
+  }
+
+  static height(x, z, time) {
+    let y = 0;
+    for (const [amp, n, kx, speed] of WAVES) y += amp * Math.sin(z * n * TAU / CONFIG.period + x * kx + time * speed);
+    return y;
+  }
+
+  buildMaterial() {
+    const L = CONFIG.period.toFixed(1);
+    const material = this.material = new THREE.MeshStandardMaterial({ roughness: 0.1, metalness: 0, transparent: true, envMapIntensity: 0.7 });
+    material.onBeforeCompile = shader => {
+      Object.assign(shader.uniforms, this.uniforms);
+      AtmosphericScattering.apply(shader);
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', `#include <common>
+          attribute vec4 aRiver; uniform float uTime; varying vec4 vRiver; varying vec3 vWorld;`)
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+          ${WAVES.map(([amp, n, kx, speed]) => `transformed.y += ${amp} * sin(position.z * ${(n * TAU / CONFIG.period).toFixed(8)} + position.x * ${kx.toFixed(3)} + uTime * ${speed.toFixed(2)});`).join('\n')}
+          vRiver = aRiver; vWorld = vec3(position.x, transformed.y, position.z);`);
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', `#include <common>
+          uniform sampler2D tWater; uniform vec2 uScroll[3]; uniform float uTime, uBoatZ, uWake[16]; uniform vec4 uImpact[6];
+          uniform vec3 uDeep, uWater, uShallow, uFoam;
+          varying vec4 vRiver; varying vec3 vWorld; // vRiver: jarak ke tengah, kemiringan arah, kedalaman nyata, jarak ke tepi`)
+        .replace('#include <color_fragment>', `
+          vec2 p = vWorld.xz;
+          float dist = length(vViewPosition);
+          // Tiga lapis normal map dengan arah, skala, dan kecepatan berbeda.
+          vec4 a = texture2D(tWater, p * ${tiles(31)} + uScroll[0]);
+          vec4 b = texture2D(tWater, vec2(p.x + p.y, p.y - p.x) * ${tiles(15)} + uScroll[1]);
+          vec4 c = texture2D(tWater, p.yx * ${tiles(5.6)} + uScroll[2]);
+          vec2 sa = a.xy * 2. - 1., sb = b.xy * 2. - 1., sc = c.xy * 2. - 1.;
+          vec2 slope = sa * .55 + vec2(sb.x - sb.y, sb.x + sb.y) * .3 + sc.yx * .32 * smoothstep(140., 20., dist);
+          // Benturan musuh: gelombang melingkar, lalu buih yang menyebar dan pecah mengikuti pola noise.
+          float impactFoam = 0.;
+          for (int i = 0; i < 6; i++) {
+            float age = uTime - uImpact[i].z;
+            if (age > 9. || uImpact[i].w == 0.) continue;
+            vec2 q = vec2(vWorld.x - uImpact[i].x, mod(vWorld.z - uImpact[i].y + ${(CONFIG.period / 2).toFixed(1)}, ${L}) - ${(CONFIG.period / 2).toFixed(1)});
+            float d = length(q), reach = uImpact[i].w * (1.5 + 8. * (1. - exp(-age * .9)));
+            if (d > reach + 12. + age * 8.) continue;
+            float front = d - age * 9.;
+            slope += q / max(d, .2) * sin(front * 1.5) * exp(-front * front * .035 - age * 1.1) * .55;
+            float ragged = d + (a.b - .5) * 5. + (b.b - .5) * 3., life = 1. - age / 9.;
+            float patchy = smoothstep(reach, reach * .35, ragged) * .9 + smoothstep(1.6 + age * .25, 0., abs(ragged - reach)) * .7;
+            vec4 froth = texture2D(tWater, p * ${tiles(3.1)} + slope * .02);
+            impactFoam = max(impactFoam, patchy * life * smoothstep(.85 - life * .75, 1.15 - life * .45, froth.a * .6 + froth.b * .5 + life * .25));
+          }
+          slope *= mix(1., .4, smoothstep(40., 420., dist)) * smoothstep(-.1, 1.2, vRiver.z);
+          vec3 waterNormal = normalize(vec3(slope.x, 1., slope.y));
+
+          float depth = max(vRiver.z, 0.), swell = a.b * .6 + b.b * .4;
+          vec3 water = mix(uShallow, uWater, smoothstep(.1, 2.2, depth + swell * .5));
+          water = mix(water, uDeep, smoothstep(2.6, 6.6, depth + (swell - .5) * 2.4));
+
+          // Buih pantai mengikuti kedalaman nyata (0 = garis pertemuan air dan darat).
+          float lap = .16 + .12 * sin(uTime * 1.1 + a.b * 9. + p.y * .21);
+          float lace = texture2D(tWater, p * ${tiles(7.5)} + uScroll[0] * 1.7).a, shore = 0.;
+          shore += smoothstep(lap + .16, lap - .06, vRiver.z) * smoothstep(.2, .62, lace + a.b * .3 - .05) * .9;
+          float line = .75 + .3 * sin(uTime * .7 + b.b * 8. + p.y * .13);
+          shore += smoothstep(.34, 0., abs(vRiver.z - line)) * smoothstep(.5, .85, lace + b.b * .3) * .55;
+          shore *= smoothstep(6., 2.5, vRiver.w);
+          float foam = clamp(max(shore, impactFoam), 0., 1.);
+
+          // Jejak kapal, dalam koordinat sungai supaya ikut berbelok.
+          float behind = mod(uBoatZ - vWorld.z, ${L}) * sqrt(1. + vRiver.y * vRiver.y);
+          if (behind < 74.) {
+            float f = behind / 5.; int k = int(f);
+            float off = abs(vRiver.x - mix(uWake[k], uWake[min(k + 1, 15)], fract(f)));
+            vec4 froth = texture2D(tWater, p * ${tiles(3.1)});
+            float grain = .42 + .4 * froth.a + .5 * froth.b * lace, fade = 1. - behind / 74.;
+            float arm = smoothstep(.45 + behind * .035, 0., abs(off - 1.3 - behind * .16));
+            float churn = smoothstep(1.3 + behind * .03, .2, off);
+            foam = max(foam, clamp(max(arm * fade * .8, churn * fade * fade) * grain, 0., 1.));
+          }
+          diffuseColor.rgb = mix(water, uFoam, foam);
+          // Cahaya yang menembus lalu dihamburkan partikel glasial di dalam air; inilah sumber warna turquoise.
+          totalEmissiveRadiance += water * (uSunLight * .1 + vec3(.05, .11, .12)) * (1. - foam);
+          diffuseColor.a = max(mix(.12, .96, smoothstep(0., 3.2, depth)), foam * .95);`)
+        .replace('#include <roughnessmap_fragment>', `
+          float roughnessFactor = mix(roughness + smoothstep(30., 500., dist) * .16, .75, foam);`)
+        .replace('#include <normal_fragment_maps>', `normal = normalize((viewMatrix * vec4(waterNormal, 0.)).xyz);`)
+        .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+          reflectedLight.directSpecular = min(reflectedLight.directSpecular * .6, vec3(9.)); // kilau keemasan boleh melewati ambang bloom`);
+    };
+  }
+
+  buildChunk(index) {
+    // Kolom rapat di sekitar garis pantai, tempat kedalaman berubah cepat.
+    const ROWS = 80, SIDE = [6, 4, 2.6, 1.4, 0.4, -0.6, -1.6, -3, -5, -8], position = [], river = [], triangles = [], n = SIDE.length * 2 + 1;
+    for (let r = 0; r <= ROWS; r++) {
+      const z = (index + r / ROWS) * CONFIG.chunkLength, p = this.path.sample(z), half = this.path.halfWidth(z);
+      const lateral = [...SIDE.map(s => -(half + s)), 0, ...SIDE.map(s => half + s).reverse()];
+      lateral.forEach((lat, c) => {
+        const x = p.x + lat / p.cos, a = r * n + c;
+        position.push(x, 0, z);
+        river.push(lat, p.slope, -this.terrain.height(x, z), half - Math.abs(lat));
+        if (r < ROWS && c < n - 1) triangles.push(a, a + n, a + 1, a + 1, a + n, a + n + 1);
+      });
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+    g.setAttribute('aRiver', new THREE.Float32BufferAttribute(river, 4));
+    g.setIndex(triangles);
+    g.computeVertexNormals();
+    const mesh = new THREE.Mesh(g, this.material);
+    mesh.receiveShadow = true;
+    return mesh;
+  }
+
+  update(time, boat) {
+    this.uniforms.uTime.value = time;
+    this.uniforms.uBoatZ.value = mod(boat.z, CONFIG.period);
+    boat.readWake(this.uniforms.uWake.value);
+    // Dibungkus ke 0..1: pergeseran satu ubin penuh tidak terlihat, dan presisi tetap terjaga.
+    this.scroll[0].set(mod(time * 0.021, 1), mod(time * 0.034, 1));
+    this.scroll[1].set(mod(-time * 0.045, 1), mod(time * 0.028, 1));
+    this.scroll[2].set(mod(time * 0.11, 1), mod(-time * 0.09, 1));
+  }
+}
+
+/* ============================================================================
+   8. VEGETATION SYSTEM: pohon per chunk, disaring zona, dua tingkat detail.
+============================================================================ */
+class VegetationSystem {
+  constructor(terrain, noise, snow, material) {
+    this.terrain = terrain; this.noise = noise; this.snow = snow; this.material = material;
+    this.total = 0;
+    this.densityScale = 1; // diturunkan otomatis pada perangkat lambat
+    const trunk = part(new THREE.CylinderGeometry(0.02, 0.035, 0.3, 3, 1, true), 0x33291f, [0, 0.13, 0]);
+    // Tajuk bergerigi: kerucut dengan radius selang-seling, gelap di pangkal dan terang di ujung dahan.
+    const tier = (radius, height, y, points, turn, dark, light) => {
+      const g = new THREE.ConeGeometry(radius, height, points * 2, 1, true), a = g.attributes.position;
+      for (let i = 0; i < a.count; i++) {
+        const notch = Math.round(Math.atan2(a.getX(i), a.getZ(i)) / Math.PI * points) % 2 !== 0, low = a.getY(i) < 0;
+        if (low && notch) a.setXYZ(i, a.getX(i) * 0.62, a.getY(i) + height * 0.16, a.getZ(i) * 0.62);
+      }
+      g.computeVertexNormals();
+      const out = part(g, dark, [0, y, 0], [0, turn, 0]), p = out.attributes.position, c = new THREE.Color(), d = new THREE.Color(dark), l = new THREE.Color(light);
+      for (let i = 0; i < p.count; i++) c.lerpColors(d, l, clamp(Math.hypot(p.getX(i), p.getZ(i)) / radius, 0, 1)).toArray(out.attributes.color.array, i * 3);
+      return out;
+    };
+    const spruce = [0x1b2a1f, 0x41583a], pine = [0x18261f, 0x35503c], birch = [0x39431f, 0x6d7440];
+    const far = (r, h, y, color) => part(new THREE.ConeGeometry(r, h, 3, 1, true), color, [0, y, 0]);
+    // Tinggi model = 1. Tiap jenis: versi dekat dan versi jauh yang jauh lebih ringan.
+    this.species = [
+      { near: merge([trunk, tier(0.23, 0.42, 0.36, 4, 0, ...spruce), tier(0.18, 0.36, 0.57, 4, 0.6, ...spruce), tier(0.115, 0.32, 0.8, 3, 0.2, ...spruce)]), far: far(0.2, 0.9, 0.55, 0x2f422e) },
+      { near: merge([trunk, tier(0.15, 0.5, 0.42, 4, 0, ...pine), tier(0.11, 0.46, 0.74, 4, 0.5, ...pine)]), far: far(0.135, 0.9, 0.55, 0x283d30) },
+      { near: merge([trunk, part(new THREE.IcosahedronGeometry(0.27, 0).scale(1, 1.25, 1), birch[1], [0, 0.6, 0]), part(new THREE.IcosahedronGeometry(0.2, 0), birch[0], [0.14, 0.42, 0.06])]), far: part(new THREE.TetrahedronGeometry(0.38), 0x545c33, [0, 0.5, 0]) },
+    ];
+  }
+
+  /** Titik diambil di dalam segitiga terrain, sehingga pohon tepat menapak permukaan. */
+  buildChunk(index, ground) {
+    const random = seededRandom(CONFIG.seed * 3000 + index), { position, normal } = ground.geometry.attributes, tris = ground.geometry.index;
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), o = new THREE.Object3D(), v = {};
+    const buckets = this.species.map(() => ({ matrix: [], color: [] })), triangles = tris.count / 3, wanted = CONFIG.treesPerChunk;
+    let placed = 0;
+    for (let tries = 0; tries < wanted * 8 && placed < wanted; tries++) {
+      const t = Math.floor(random() * triangles) * 3, i = tris.getX(t), j = tris.getX(t + 1), k = tris.getX(t + 2);
+      let p = random(), q = random();
+      if (p + q > 1) { p = 1 - p; q = 1 - q; }
+      if (Math.min(normal.getY(i), normal.getY(j), normal.getY(k)) < 0.78) continue; // terlalu curam
+      a.fromBufferAttribute(position, i); b.fromBufferAttribute(position, j).sub(a); c.fromBufferAttribute(position, k).sub(a);
+      a.addScaledVector(b, p).addScaledVector(c, q);
+      if (b.cross(c).normalize().y < 0.78 || !this.snow.allowsTrees(a.x, a.y, a.z)) continue;
+      this.terrain.valley(a.x, a.z, v);
+      if (v.edge < v.beach + 3) continue; // sungai dan pantai
+      // Hutan bergerombol mengikuti noise, menipis di ketinggian.
+      if (random() > smooth(-0.3, 0.35, this.noise.fbm(a.x, a.z, 95, 2, 70)) * (1.1 - a.y / 130) + 0.03) continue;
+      const pick = random(), s = pick < 0.55 ? 0 : pick < 0.88 ? 1 : 2, tall = lerp(2.6, 8, random() ** 1.6) * (s === 2 ? 0.6 : 1), shade = lerp(0.6, 1.25, random());
+      o.position.copy(a); o.position.y -= 0.12;
+      o.rotation.set((random() - 0.5) * 0.1, random() * TAU, (random() - 0.5) * 0.1);
+      o.scale.set(tall * lerp(0.8, 1.25, random()), tall, tall * lerp(0.8, 1.25, random()));
+      o.updateMatrix();
+      buckets[s].matrix.push(...o.matrix.elements);
+      buckets[s].color.push(shade * lerp(0.9, 1.15, random()), shade, shade * 0.95);
+      placed++;
+    }
+    this.total += placed;
+    return buckets.map(({ matrix, color }, s) => {
+      const count = matrix.length / 16, near = new THREE.InstancedMesh(this.species[s].near, this.material, count), far = new THREE.InstancedMesh(this.species[s].far, this.material, count);
+      near.instanceMatrix = far.instanceMatrix = new THREE.InstancedBufferAttribute(new Float32Array(matrix), 16); // data instance dipakai bersama
+      near.instanceColor = far.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(color), 3);
+      near.castShadow = near.receiveShadow = true;
+      near.computeBoundingSphere(); far.computeBoundingSphere();
+      return { near, far, count };
+    });
+  }
+
+  /** ahead = jarak dari kamera ke sisi terdekat chunk. Urutan instance acak, jadi memotong `count` menipiskan merata. */
+  updateLod(trees, ahead) {
+    const density = lerp(1, 0.4, smooth(120, 850, ahead)) * this.densityScale;
+    for (const t of trees) {
+      t.near.visible = ahead < 75;
+      t.far.visible = !t.near.visible;
+      t.far.castShadow = ahead < 230; // bayangan panjang tetap ada saat pohon berganti ke model jauh
+      t.near.count = Math.ceil(t.count * this.densityScale);
+      t.far.count = Math.ceil(t.count * density);
+    }
+  }
+}
+
+/* ============================================================================
+   9. WORLD MANAGER: membangun chunk dan mendaur ulangnya.
+============================================================================ */
+class WorldManager {
+  constructor(scene, noise, path, materials) {
+    this.scene = scene;
+    this.count = CONFIG.period / CONFIG.chunkLength;
+    this.snow = new SnowSystem(noise);
+    this.terrain = new TerrainGenerator(noise, path, this.snow, materials);
+    this.water = new WaterSystem(path, this.terrain, materials.waterMap);
+    this.vegetation = new VegetationSystem(this.terrain, noise, this.snow, materials.foliage);
+    this.chunks = [];
+  }
+
+  /** Bangun semua chunk; browser diberi napas di antaranya agar halaman tetap responsif. */
+  async load(onProgress) {
+    for (let i = this.chunks.length; i < this.count; i++) {
+      this.chunks.push(this.buildChunk(i));
+      if (i % 4 === 3) { onProgress((i + 1) / this.count); await breathe(); }
+    }
+  }
+
+  buildChunk(index) {
+    const group = new THREE.Group(), ground = this.terrain.buildChunk(index), columns = this.terrain.buildColumns(index), trees = this.vegetation.buildChunk(index, ground);
+    ground.layers.enable(REFLECTED); columns.layers.enable(REFLECTED);
+    group.add(ground, columns, ...this.terrain.buildRocks(index), this.water.buildChunk(index), ...trees.flatMap(t => [t.near, t.far]));
+    group.visible = false;
+    this.scene.add(group);
+    return { group, ground, trees, solids: [ground, columns] };
+  }
+
+  /** Aktifkan chunk di sekitar kamera. Chunk yang tertinggal dipakai lagi satu periode di depan. */
+  update(time, boat, camera) {
+    const z = camera.position.z - 30, first = Math.floor(z / CONFIG.chunkLength);
+    for (const c of this.chunks) c.group.visible = false;
+    for (let k = first; k <= first + CONFIG.chunksAhead; k++) {
+      const c = this.chunks[mod(k, this.count)];
+      c.group.visible = true;
+      c.group.position.z = Math.floor(k / this.count) * CONFIG.period;
+      for (const mesh of c.solids) mesh.castShadow = k - first <= 2; // sisanya ditangani peta bayangan pegunungan
+      for (const mesh of c.group.children) mesh.renderOrder = k - first; // depan ke belakang: piksel tertutup tidak dihitung
+      this.vegetation.updateLod(c.trees, Math.max(0, k * CONFIG.chunkLength - z));
+    }
+    this.water.update(time, boat);
+  }
+}
+
+/* ============================================================================
+   10. ATMOSPHERIC SCATTERING: hamburan Rayleigh dan Mie, dihitung sekali menjadi tekstur.
+   Tekstur langit: sumbu X = sudut mendatar dari matahari (0..180 derajat, simetris),
+   sumbu Y = ketinggian pandang (akar kuadrat, supaya rapat di dekat horizon).
+============================================================================ */
+class AtmosphericScattering {
+  static WIDTH = 48;
+  static HEIGHT = 96;
+
+  /** Dipakai bersama oleh langit dan semua material, jadi warna kabut selalu sama dengan langit di belakangnya. */
+  static UNIFORMS = {
+    tSkyRayleigh: { value: null }, tSkyMie: { value: null }, tTerrainShadow: { value: null },
+    uTerrainArea: { value: new THREE.Vector4(0, 1, 0, 1) }, // x awal, lebar, z awal, panjang
+    uSunDir: { value: new THREE.Vector3(0, 0, 1) }, uSunLight: { value: new THREE.Color() }, uMieG: { value: 0.76 },
+    uHazeRayleigh: { value: new THREE.Vector3() }, uHazeMie: { value: 0 },
+  };
+
+  static GLSL = /* glsl */`
+    uniform sampler2D tSkyRayleigh, tSkyMie, tTerrainShadow;
+    uniform vec4 uTerrainArea; uniform vec3 uSunDir, uSunLight, uHazeRayleigh; uniform float uMieG, uHazeMie;
+    // Fase Mie (Cornette-Shanks): cahaya terutama diteruskan ke depan, menjadi halo di sekitar matahari.
+    float miePhase(float mu) {
+      float g2 = uMieG * uMieG;
+      return .1194 * (1. - g2) * (1. + mu * mu) / ((2. + g2) * pow(1. + g2 - 2. * uMieG * mu, 1.5));
+    }
+    // sunlit: porsi udara yang terkena matahari; udara di dalam bayangan gunung kehilangan sebagian cahaya Mie.
+    vec3 skyColor(vec3 d, float sunlit) {
+      float around = acos(clamp(dot(normalize(d.xz + 1e-5), normalize(uSunDir.xz)), -1., 1.)) / 3.14159265;
+      float up = sqrt(asin(clamp(d.y, 0., 1.)) / 1.57079633);
+      vec2 uv = (vec2(around, up) * vec2(${AtmosphericScattering.WIDTH - 1}, ${AtmosphericScattering.HEIGHT - 1}) + .5) / vec2(${AtmosphericScattering.WIDTH}, ${AtmosphericScattering.HEIGHT});
+      return texture2D(tSkyRayleigh, uv).rgb + texture2D(tSkyMie, uv).rgb * miePhase(dot(d, uSunDir)) * sunlit;
+    }
+    vec3 skyColor(vec3 d) { return skyColor(d, 1.); }
+    // Bayangan pegunungan jarak jauh: 1 = matahari terlihat dari titik ini.
+    float sunVisibility(vec3 p) {
+      float top = texture2D(tTerrainShadow, (p.xz - uTerrainArea.xz) / uTerrainArea.yw).r;
+      return smoothstep(-5., 7. + max(p.y - 80., 0.) * .4, p.y - top); // tepi lebih lembut di puncak, tempat mesh terrain kasar
+    }
+    // Perspektif atmosfer: cahaya objek diserap per panjang gelombang, lalu diganti cahaya yang dihamburkan udara.
+    vec3 airTransmittance(vec3 p) {
+      float d = distance(p, cameraPosition);
+      float k = (p.y - cameraPosition.y) / 120.; // partikel Mie mengendap di lembah
+      float valley = exp(-cameraPosition.y / 120.) * (abs(k) < .01 ? 1. : (1. - exp(-k)) / k);
+      return exp(-(uHazeRayleigh + uHazeMie * valley) * d) * (1. - smoothstep(${(CONFIG.viewDistance * 0.72).toFixed(1)}, ${CONFIG.viewDistance.toFixed(1)}, d));
+    }
+    vec3 aerialPerspective(vec3 color, vec3 p, float sunlit) {
+      vec3 ray = p - cameraPosition, through = airTransmittance(p); float d = length(ray); ray /= d;
+      return color * through + skyColor(normalize(vec3(ray.x, max(ray.y, .012), ray.z)), mix(mix(.3, 1., sunlit), 1., smoothstep(250., 900., d))) * (1. - through);
+    }`;
+
+  constructor() {
+    this.skyTime = 0;
+    const make = () => {
+      const t = new THREE.DataTexture(new Uint16Array(AtmosphericScattering.WIDTH * AtmosphericScattering.HEIGHT * 4),
+        AtmosphericScattering.WIDTH, AtmosphericScattering.HEIGHT, THREE.RGBAFormat, THREE.HalfFloatType); // half float selalu bisa difilter di WebGL 2
+      t.minFilter = t.magFilter = THREE.LinearFilter;
+      return t;
+    };
+    AtmosphericScattering.UNIFORMS.tSkyRayleigh.value = make();
+    AtmosphericScattering.UNIFORMS.tSkyMie.value = make();
+    this.sunColor = new THREE.Color(); this.ambientColor = new THREE.Color();
+  }
+
+  /** Terapkan arah matahari dan parameter atmosfer, lalu hitung ulang tekstur langit. Tidak dipanggil per frame. */
+  update({ elevation, azimuth }, parameters) {
+    const e = elevation * Math.PI / 180, a = azimuth * Math.PI / 180, U = AtmosphericScattering.UNIFORMS;
+    U.uSunDir.value.set(Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e)); // azimuth 0 = arah perjalanan (+Z)
+    this.p = parameters;
+    const { density, turbidity, haze } = parameters;
+    // Koefisien di permukaan laut (per meter) untuk merah, hijau, biru.
+    this.rayleigh = [5.8e-6, 13.5e-6, 33.1e-6].map(b => b * density);
+    this.ozone = [0.65e-6, 1.88e-6, 0.085e-6].map(b => b * density);
+    this.mie = [0.72, 1, 1.42].map(k => k * 4e-6 * turbidity); // partikel halus menyerap biru lebih kuat, sehingga cahaya senja menjadi jingga
+    U.uMieG.value = parameters.mieG;
+    // Dunia game hanya ratusan meter, jadi hamburan jarak dekat diperkuat dengan perbandingan warna yang sama.
+    U.uHazeRayleigh.value.fromArray(this.rayleigh).multiplyScalar(30 * haze);
+    U.uHazeMie.value = 0.00042 * haze;
+    this.computeSky(U.uSunDir.value);
+  }
+
+  /** Kedalaman optik dari ketinggian h ke luar atmosfer. mu = kosinus terhadap zenit. Hasil di this.depth: Rayleigh, Mie, ozon. */
+  opticalDepth(h, mu) {
+    const R = 6.36e6, r = R + h, top = R + 1e5, b = r * mu, length = -b + Math.sqrt(b * b - r * r + top * top), out = this.depth ??= [0, 0, 0], STEPS = 10;
+    out[0] = out[1] = out[2] = 0;
+    for (let i = 0, last = 0; i < STEPS; i++) {
+      const next = length * ((i + 1) / STEPS) ** 2, t = (last + next) / 2, dt = next - last; // langkah pendek di udara padat
+      const y = Math.max(0, Math.sqrt(r * r + t * t + 2 * r * mu * t) - R);
+      out[0] += Math.exp(-y / 8000) * dt; out[1] += Math.exp(-y / 1200) * dt;
+      out[2] += Math.max(0, 1 - Math.abs(y - 25000) / 15000) * dt;
+      last = next;
+    }
+    return out;
+  }
+
+  transmittance(depth, channel) {
+    return Math.exp(-(this.rayleigh[channel] * depth[0] + this.mie[channel] * 1.11 * depth[1] + this.ozone[channel] * depth[2]));
+  }
+
+  computeSky(sun) {
+    const start = performance.now(), { WIDTH: W, HEIGHT: H, UNIFORMS: U } = AtmosphericScattering, R = 6.36e6, STEPS = 18, { intensity } = this.p;
+    const skyR = U.tSkyRayleigh.value, skyM = U.tSkyMie.value, half = THREE.DataUtils.toHalfFloat, sunFlat = Math.hypot(sun.x, sun.z);
+    const view = [0, 0, 0], ray = [0, 0, 0], mie = [0, 0, 0], ambient = [0, 0, 0];
+    let weight = 0;
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+      const el = (j / (H - 1)) ** 2 * Math.PI / 2, az = i / (W - 1) * Math.PI, dy = Math.sin(el), flat = Math.cos(el), dx = Math.cos(az) * flat; // x = arah matahari
+      const mu = dx * sunFlat + dy * sun.y, phase = 0.0597 * (1 + mu * mu), r0 = R + 2, b = r0 * dy;
+      const length = -b + Math.sqrt(b * b - r0 * r0 + (R + 1e5) ** 2);
+      view.fill(0); ray.fill(0); mie.fill(0);
+      for (let s = 0, last = 0; s < STEPS; s++) {
+        const next = length * ((s + 1) / STEPS) ** 2, t = (last + next) / 2, dt = next - last;
+        const px = dx * t, py = r0 + dy * t, pz = Math.sin(az) * flat * t, r = Math.sqrt(px * px + py * py + pz * pz), h = Math.max(0, r - R);
+        const dR = Math.exp(-h / 8000) * dt, dM = Math.exp(-h / 1200) * dt, dO = Math.max(0, 1 - Math.abs(h - 25000) / 15000) * dt;
+        const light = this.opticalDepth(h, (px * sunFlat + py * sun.y) / r); // dari titik ini ke matahari
+        for (let c = 0; c < 3; c++) {
+          const seen = this.transmittance(view, c) * Math.exp(-0.5 * this.rayleigh[c] * dR), lit = this.transmittance(light, c);
+          // Hamburan berulang didekati sebagai cahaya merata yang lebih sedikit terserap.
+          ray[c] += seen * this.rayleigh[c] * dR * (lit * phase + Math.pow(lit, 0.35) * 0.018);
+          mie[c] += seen * this.mie[1] * dM * lit;
+        }
+        view[0] += dR; view[1] += dM; view[2] += dO;
+        last = next;
+      }
+      const at = (j * W + i) * 4, area = flat * (j / H); // bobot sudut ruang untuk cahaya ambien
+      for (let c = 0; c < 3; c++) {
+        skyR.image.data[at + c] = half(Math.min(ray[c] * intensity, 6e4));
+        skyM.image.data[at + c] = half(Math.min(mie[c] * intensity, 6e4));
+        ambient[c] += ray[c] * intensity * area;
+      }
+      skyR.image.data[at + 3] = skyM.image.data[at + 3] = half(1);
+      weight += area;
+    }
+    skyR.needsUpdate = skyM.needsUpdate = true;
+    this.ambientColor.setRGB(ambient[0] / weight, ambient[1] / weight, ambient[2] / weight, THREE.LinearSRGBColorSpace);
+    const toSun = this.opticalDepth(2, sun.y);
+    this.sunColor.setRGB(...[0, 1, 2].map(c => this.transmittance(toSun, c)), THREE.LinearSRGBColorSpace);
+    U.uSunLight.value.copy(this.sunColor);
+    this.skyTime = performance.now() - start;
+  }
+
+  /** Sambungkan material Three.js ke atmosfer: bayangan pegunungan pada cahaya matahari dan perspektif udara. */
+  static apply(shader) {
+    Object.assign(shader.uniforms, AtmosphericScattering.UNIFORMS);
+    const sunCall = 'getDirectionalLightInfo( directionalLight, directLight );';
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\n${AtmosphericScattering.GLSL}`)
+      .replace('#include <lights_fragment_begin>', `
+        vec3 airPosition = cameraPosition - (vec4(vViewPosition, 0.) * viewMatrix).xyz;
+        float sunlit = sunVisibility(airPosition);
+        ${THREE.ShaderChunk.lights_fragment_begin.replace(sunCall, `${sunCall}\n directLight.color *= sunlit;`)}`)
+      .replace('vec3 totalDiffuse =', `
+        #ifdef USE_CLEARCOAT // badan kapal: kilau matahari dibatasi supaya garis panel tetap terbaca
+          reflectedLight.directSpecular = min(reflectedLight.directSpecular, vec3(1.5, 1.2, .8));
+          clearcoatSpecularDirect = min(clearcoatSpecularDirect, vec3(2.4, 1.9, 1.2));
+        #endif
+        vec3 totalDiffuse =`)
+      .replace('#include <opaque_fragment>', `
+        outgoingLight = aerialPerspective(outgoingLight, airPosition, sunlit);
+        #include <opaque_fragment>`)
+      .replace('#include <fog_fragment>', '');
+  }
+}
+
+/* ============================================================================
+   11. SKY RENDERER: kubah langit dari tekstur scattering, piringan matahari, awan.
+============================================================================ */
+class SkyRenderer {
+  constructor(scene) {
+    this.disk = { value: 1 }; this.ground = { value: 0 };
+    this.mesh = new THREE.Mesh(new THREE.SphereGeometry(1500, 32, 24), new THREE.ShaderMaterial({
+      side: THREE.BackSide, depthWrite: false,
+      uniforms: { ...AtmosphericScattering.UNIFORMS, uDisk: this.disk, uGround: this.ground },
+      vertexShader: `varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
+      fragmentShader: `
+        #include <common>
+        uniform float uDisk, uGround; varying vec3 vDir; ${AtmosphericScattering.GLSL}
+        float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+        float vnoise(vec2 p) {
+          vec2 i = floor(p), f = fract(p); f *= f * (3. - 2. * f);
+          return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+        }
+        float fbm(vec2 p) { float s = 0., a = .5; for (int i = 0; i < 5; i++) { s += a * vnoise(p); p = p * 2.03 + 17.; a *= .5; } return s; }
+        void main() {
+          vec3 d = normalize(vDir), c = skyColor(d);
+          float mu = dot(d, uSunDir);
+          // Awan tinggi tipis: disinari matahari dari bawah, sisi jauh mengambil warna langit.
+          vec2 p = d.xz / (abs(d.y) + .14) * vec2(.8, 1.7);
+          float body = fbm(p + fbm(p * 1.7) * .9 + 20.), cloud = smoothstep(.45, .85, body) * smoothstep(.05, .28, d.y);
+          vec3 cloudLight = uSunLight * (.16 + .55 * pow(max(mu, 0.), 5.)) + skyColor(vec3(0., 1., 0.)) * .9;
+          c = mix(c, cloudLight, cloud * .7);
+          // Piringan matahari dengan penggelapan tepi, terang HDR sehingga bloom muncul alami.
+          float r = acos(clamp(mu, -1., 1.)) / ${CONFIG.sun.radius.toFixed(4)};
+          float disk = smoothstep(1., .86, r) * (.55 + .45 * sqrt(max(0., 1. - r * r)));
+          c += uSunLight * disk * 42. * uDisk * (1. - cloud * .75);
+          c = mix(c, vec3(.018, .032, .036), uGround * smoothstep(.02, -.12, d.y));
+          gl_FragColor = vec4(c, 1.);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+    }));
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 50; // setelah semua objek padat, jadi hanya piksel yang terlihat yang dihitung
+    this.mesh.layers.enable(REFLECTED);
+    this.scene = scene;
+    scene.add(this.mesh);
+  }
+
+  /** Environment map dasar dari langit procedural. Piringan matahari dimatikan: cahayanya sudah diwakili DirectionalLight. */
+  buildEnvironment(renderer) {
+    this.disk.value = 0; this.ground.value = 1;
+    this.mesh.position.set(0, 0, 0);
+    const pmrem = new THREE.PMREMGenerator(renderer), old = this.environment;
+    this.environment = pmrem.fromScene(new THREE.Scene().add(this.mesh), 0, 1, 2000);
+    pmrem.dispose(); old?.dispose();
+    this.disk.value = 1; this.ground.value = 0;
+    this.scene.add(this.mesh);
+    this.scene.environment = this.environment.texture;
+    this.scene.environmentIntensity = 1.4;
+  }
+}
+
+/* ============================================================================
+   12. LIGHTING SYSTEM: matahari, ambien, bayangan dekat dan jauh, pantulan dinamis.
+============================================================================ */
+class LightingSystem {
+  constructor(scene, renderer, path) {
+    this.scene = scene; this.renderer = renderer; this.path = path;
+    this.frame = 0;
+    this.interval = 2; // satu sisi cube digambar tiap `interval` frame; 0 = berhenti memperbarui
+    this.atmosphere = new AtmosphericScattering();
+    this.sky = new SkyRenderer(scene);
+    scene.fog = new THREE.Fog(0, 200, CONFIG.viewDistance); // hanya untuk material dasar; material PBR memakai aerialPerspective
+    this.sunRight = new THREE.Vector3(); this.sunUp = new THREE.Vector3();
+    this.buildLights();
+    this.buildReflection();
+    this.setSun(CONFIG.sun, CONFIG.atmosphere);
+  }
+
+  /** Ubah matahari atau atmosfer: langit, warna cahaya, environment, dan bayangan pegunungan ikut dihitung ulang. */
+  setSun(sun, parameters) {
+    this.atmosphere.update(sun, parameters);
+    const direction = this.direction = AtmosphericScattering.UNIFORMS.uSunDir.value, { sunColor, ambientColor } = this.atmosphere;
+    this.sun.color.copy(sunColor); this.sun.intensity = CONFIG.sun.intensity;
+    this.ambient.color.copy(ambientColor); this.ambient.groundColor.copy(ambientColor).multiplyScalar(0.45);
+    this.ambient.intensity = CONFIG.sun.ambient;
+    this.scene.fog.color.copy(ambientColor).lerp(sunColor, 0.25);
+    this.sunRight.set(0, 1, 0).cross(direction).normalize();
+    this.sunUp.copy(direction).cross(this.sunRight);
+    this.sky.buildEnvironment(this.renderer);
+    if (this.grid) this.bakeTerrainShadow();
+  }
+
+  buildLights() {
+    this.ambient = new THREE.HemisphereLight();
+    const sun = this.sun = new THREE.DirectionalLight();
+    this.ambient.layers.enable(REFLECTED); sun.layers.enable(REFLECTED);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    // Matahari rendah: kotak bayangan setinggi 150 m membentang ratusan meter di permukaan tanah.
+    Object.assign(sun.shadow.camera, { left: -100, right: 100, top: 105, bottom: -45, near: 1, far: 1500 });
+    sun.shadow.bias = -0.00012;
+    sun.shadow.normalBias = 0.45;
+    this.scene.add(this.ambient, sun, sun.target);
+  }
+
+  /** Bayangan jarak jauh. Untuk tiap titik peta: ketinggian minimum agar matahari tidak terhalang gunung.
+      Menutup seluruh dunia dengan satu tekstur kecil, melengkapi shadow map yang hanya mencakup area dekat. */
+  bakeTerrainShadow(grid = this.grid) {
+    this.grid = grid;
+    const { data, width, depth, cell, x0 } = grid, { direction } = this, flat = Math.hypot(direction.x, direction.z), rise = direction.y / flat;
+    const sx = direction.x / flat / cell, sz = direction.z / flat / cell, out = new Uint16Array(width * depth);
+    let highest = 0;
+    for (const h of data) highest = Math.max(highest, h);
+    for (let j = 0; j < depth; j++) for (let i = 0; i < width; i++) {
+      let top = -100;
+      for (let t = cell * 2; highest - t * rise > top; t = t * 1.03 + cell * 0.6) {
+        const x = clamp(i + sx * t, 0, width - 1.001), z = mod(j + sz * t, depth), xi = Math.floor(x), zi = Math.floor(z) % depth, zn = (zi + 1) % depth, fx = x - xi, fz = z - Math.floor(z);
+        const h = lerp(lerp(data[zi * width + xi], data[zi * width + xi + 1], fx), lerp(data[zn * width + xi], data[zn * width + xi + 1], fx), fz);
+        if (h - t * rise > top) top = h - t * rise;
+      }
+      out[j * width + i] = THREE.DataUtils.toHalfFloat(top);
+    }
+    const U = AtmosphericScattering.UNIFORMS, texture = new THREE.DataTexture(out, width, depth, THREE.RedFormat, THREE.HalfFloatType);
+    texture.minFilter = texture.magFilter = THREE.LinearFilter;
+    texture.wrapT = THREE.RepeatWrapping; // periodik searah sungai, sama seperti terrain
+    texture.needsUpdate = true;
+    U.tTerrainShadow.value?.dispose();
+    U.tTerrainShadow.value = texture;
+    U.uTerrainArea.value.set(x0 - cell / 2, width * cell, -cell / 2, depth * cell);
+    this.shadowTops = out;
+  }
+
+  /** CubeCamera di posisi kapal: merekam langit, terrain, dan tebing (layer REFLECTED). */
+  buildReflection() {
+    this.cubeTarget = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType });
+    this.cube = new THREE.CubeCamera(1, 1600, this.cubeTarget);
+    this.cube.layers.set(REFLECTED);
+    this.scene.add(this.cube);
+  }
+
+  captureAll(boat) {
+    this.cube.position.copy(boat.position).y = 5;
+    this.sky.disk.value = 0;
+    this.cube.update(this.renderer, this.scene);
+    this.sky.disk.value = 1;
+  }
+
+  /** Satu sisi cube per giliran, jadi biayanya tersebar dan tidak menyebabkan frame tersendat. */
+  updateReflection(boat) {
+    if (!this.interval || ++this.frame % this.interval) return;
+    const { renderer } = this, face = (this.frame / this.interval) % 6;
+    if (face === 0) { this.cube.position.copy(boat.position).y = 5; this.cube.updateMatrixWorld(); }
+    renderer.shadowMap.autoUpdate = false;
+    this.sky.disk.value = 0;
+    renderer.setRenderTarget(this.cubeTarget, face);
+    renderer.render(this.scene, this.cube.children[face]);
+    renderer.setRenderTarget(null);
+    this.sky.disk.value = 1;
+    renderer.shadowMap.autoUpdate = true;
+    if (face === 5) this.cubeTarget.texture.needsPMREMUpdate = true;
+  }
+
+  update(boat, camera) {
+    this.sky.mesh.position.copy(camera.position);
+    // Bayangan mengikuti kapal, dibulatkan ke ukuran texel supaya tepinya tidak bergetar.
+    const center = this.path.place(boat.z + 105, 0, 0, this.sun.target.position), tx = 200 / 2048, ty = 150 / 2048;
+    const a = center.dot(this.sunRight), b = center.dot(this.sunUp);
+    center.addScaledVector(this.sunRight, Math.round(a / tx) * tx - a).addScaledVector(this.sunUp, Math.round(b / ty) * ty - b);
+    this.sun.position.copy(center).addScaledVector(this.direction, 1100);
+  }
+}
+
+/* ============================================================================
+   13. POST PROCESSING: render HDR, bloom, exposure, dan ACES.
+============================================================================ */
+class PostProcessing {
+  constructor(renderer) {
+    this.renderer = renderer;
+    // Render target half float menyimpan nilai di atas 1; perangkat tanpa dukungan memakai 8 bit.
+    const gl = renderer.getContext(), hdr = gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float');
+    const type = this.type = hdr ? THREE.HalfFloatType : THREE.UnsignedByteType;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.setExposure(CONFIG.exposure);
+    this.target = new THREE.WebGLRenderTarget(1, 1, { type, samples: 4, depthTexture: new THREE.DepthTexture(1, 1, THREE.UnsignedIntType) });
+    this.composite = new THREE.WebGLRenderTarget(1, 1, { type, depthBuffer: false }); // scene + partikel; terpisah supaya partikel boleh membaca depth texture
+    this.mips = Array.from({ length: 5 }, () => new THREE.WebGLRenderTarget(1, 1, { type, depthBuffer: false }));
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2));
+    this.quad.frustumCulled = false;
+    this.scene.add(this.quad);
+    const pass = (uniforms, body, options) => new THREE.ShaderMaterial({
+      uniforms: { tInput: { value: null }, uTexel: { value: new THREE.Vector2() }, ...uniforms }, depthTest: false, depthWrite: false, ...options,
+      vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }`,
+      fragmentShader: `uniform sampler2D tInput; uniform vec2 uTexel; varying vec2 vUv;
+        float luma(vec3 c) { return dot(c, vec3(.2126, .7152, .0722)); }
+        vec3 at(float x, float y) { return texture2D(tInput, vUv + uTexel * vec2(x, y)).rgb; }\n${body}`,
+    });
+    const { threshold, strength } = CONFIG.bloom;
+    // Ambang lunak; sampel sangat terang dibobot turun agar kilau satu piksel tidak berkedip.
+    this.bright = pass({ uThreshold: { value: threshold } }, `
+      uniform float uThreshold;
+      vec4 pick(vec3 c) {
+        c = min(c, vec3(24.)); float l = max(c.r, max(c.g, c.b)), k = clamp((l - uThreshold * .7) / (uThreshold * .6), 0., 1.);
+        c *= k * k * max(l - uThreshold * .7, 0.) / max(l, 1e-4);
+        return vec4(c, 1.) / (1. + luma(c));
+      }
+      void main() {
+        vec4 s = pick(at(-1., -1.)) + pick(at(1., -1.)) + pick(at(-1., 1.)) + pick(at(1., 1.));
+        gl_FragColor = vec4(s.rgb / s.a, 1.);
+      }`);
+    this.copy = pass({}, 'void main() { gl_FragColor = texture2D(tInput, vUv); }');
+    this.down = pass({}, `void main() { gl_FragColor = vec4(at(0., 0.) * .5 + (at(-1., -1.) + at(1., -1.) + at(-1., 1.) + at(1., 1.)) * .125, 1.); }`);
+    this.up = pass({ uRadius: { value: CONFIG.bloom.radius } }, `
+      uniform float uRadius;
+      void main() {
+        vec3 c = at(0., 0.) * 4. + (at(-1., 0.) + at(1., 0.) + at(0., -1.) + at(0., 1.)) * 2. + at(-1., -1.) + at(1., -1.) + at(-1., 1.) + at(1., 1.);
+        gl_FragColor = vec4(c / 16. * uRadius, 1.);
+      }`, { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, transparent: true });
+    this.final = pass({ tBloom: { value: this.mips[0].texture }, uStrength: { value: strength }, uSaturation: { value: CONFIG.saturation } }, `
+      uniform sampler2D tBloom; uniform float uStrength, uSaturation;
+      void main() {
+        vec3 c = texture2D(tInput, vUv).rgb + texture2D(tBloom, vUv).rgb * uStrength;
+        c = max(mix(vec3(luma(c)), c, uSaturation), 0.);
+        vec2 q = vUv - .5;
+        c *= 1. - dot(q, q) * .55; // vinyet tipis
+        gl_FragColor = vec4(c, 1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        // Dither setengah tingkat warna, mencegah garis gradasi di langit.
+        gl_FragColor.rgb += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5) / 255.;
+      }`);
+  }
+
+  setExposure(value) { this.renderer.toneMappingExposure = value; }
+
+  setSize(width, height) {
+    this.target.setSize(width, height); this.composite.setSize(width, height);
+    this.mips.forEach((m, i) => m.setSize(Math.max(1, width >> (i + 1)), Math.max(1, height >> (i + 1))));
+  }
+
+  draw(material, input, output) {
+    material.uniforms.tInput.value = input.texture;
+    material.uniforms.uTexel.value.set(1 / input.width, 1 / input.height);
+    this.quad.material = material;
+    this.renderer.setRenderTarget(output);
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  render(scene, camera) {
+    const { renderer, target, composite, mips } = this;
+    renderer.setRenderTarget(target);
+    renderer.render(scene, camera);
+    this.draw(this.copy, target, composite);
+    renderer.autoClear = false;
+    renderer.render(this.overlay, camera); // partikel, masih HDR linear dan sebelum bloom
+    renderer.autoClear = true;
+    this.draw(this.bright, composite, mips[0]);
+    for (let i = 1; i < mips.length; i++) this.draw(this.down, mips[i - 1], mips[i]);
+    renderer.autoClear = false; // tahap naik menjumlahkan ke tingkat di atasnya
+    for (let i = mips.length - 1; i > 0; i--) this.draw(this.up, mips[i], mips[i - 1]);
+    renderer.autoClear = true;
+    this.draw(this.final, composite, null);
+  }
+}
+
+/* ============================================================================
+   14. SPEEDBOAT: model procedural (haluan ke +Z) dan geraknya.
+============================================================================ */
+class Speedboat {
+  constructor(scene, path, materials) {
+    this.path = path;
+    this.position = new THREE.Vector3();
+    this.wake = new Float32Array(128); // riwayat lat per satuan z
+    this.group = this.buildModel(materials);
+    this.group.rotation.order = 'YXZ';
+    scene.add(this.group);
+    this.reset();
+  }
+
+  reset() {
+    this.z = 40; this.lat = 0; this.latSpeed = 0; this.bank = 0; this.speed = CONFIG.boatSpeed * 0.5; this.distance = 0;
+    this.wake.fill(0);
+  }
+
+  /** Lambung melengkung: penampang [z, setengah lebar, geladak, lunas] dihaluskan dengan Catmull-Rom.
+      UV: u mengelilingi lambung (0.25 = geladak), v dari buritan ke haluan. */
+  static hullGeometry(sections, colorOf = null) {
+    const RING = 36, STEPS = 8, position = [], index = [], uv = [], last = sections.length - 1, rows = last * STEPS;
+    const spline = (a, b, c, d, t) => 0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t ** 3);
+    const corner = (s, p) => { index.push(s * RING + p % RING); uv.push(p / RING, s / rows); };
+    for (let s = 0; s <= rows; s++) {
+      const i = Math.min(last - 1, Math.floor(s / STEPS)), t = s / STEPS - i, at = k => sections[clamp(k, 0, last)];
+      const [z, w, deck, keel] = [0, 1, 2, 3].map(k => spline(at(i - 1)[k], at(i)[k], at(i + 1)[k], at(i + 2)[k], t)), chine = lerp(keel, deck, 0.62);
+      for (let p = 0; p < RING; p++) {
+        const c = Math.cos(p / RING * TAU), v = Math.sin(p / RING * TAU);
+        // Atas membulat, bawah berbentuk V.
+        position.push(Math.sign(c) * Math.abs(c) ** 0.8 * w, v >= 0 ? chine + (deck - chine) * v ** 0.85 : chine - (chine - keel) * (1 - Math.abs(c) ** 0.8), z);
+        if (s < rows) { corner(s, p); corner(s, p + 1); corner(s + 1, p); corner(s, p + 1); corner(s + 1, p + 1); corner(s + 1, p); }
+        else if (p > 0 && p < RING - 1) { corner(s, 0); corner(s, p); corner(s, p + 1); }
+        if (s === 0 && p > 0 && p < RING - 1) { corner(0, 0); corner(0, p + 1); corner(0, p); }
+      }
+    }
+    let g = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+    g.setIndex(index);
+    g.computeVertexNormals();
+    g = g.toNonIndexed().setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    if (!colorOf) return g;
+    const a = g.attributes.position, colors = new Float32Array(a.count * 3), tint = new THREE.Color();
+    for (let i = 0; i < a.count; i += 3) {
+      const mid = k => (a.getComponent(i, k) + a.getComponent(i + 1, k) + a.getComponent(i + 2, k)) / 3;
+      tint.set(colorOf(mid(0), mid(1), mid(2)));
+      for (let k = 0; k < 3; k++) tint.toArray(colors, (i + k) * 3);
+    }
+    return g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  }
+
+  buildModel(materials) {
+    const { silver, graphite, engine, steel, bronze } = COLOR, along = [Math.PI / 2, 0, 0], trim = [], metal = [], glow = [];
+    const hull = Speedboat.hullGeometry([[-5.2, 0.7, 0.86, 0.12], [-3.8, 1.05, 1.06, -0.28], [-1, 1.18, 1.12, -0.5], [2.4, 0.86, 0.98, -0.38], [5.4, 0.4, 0.8, 0.05], [8.2, 0.03, 0.6, 0.54]]);
+    trim.push(
+      part(box(0.62, 0.5, 0.3), graphite, [0, 1.2, -0.75], [-0.25, 0, 0]), part(new THREE.SphereGeometry(0.21, 14, 10), silver, [0, 1.38, -0.35]), // kursi dan helm
+      part(new THREE.TorusGeometry(1, 0.045, 8, 40).scale(0.57, 1.98, 1), graphite, [0, 1.02, 0.35], [Math.PI / 2 - 0.03, 0, 0]),               // bingkai kanopi
+      part(cylinder(0.02, 0.03, 0.9, 6), graphite, [0, 1.45, -3.1], [-0.5, 0, 0]));
+    metal.push(part(cylinder(0.24, 0.3, 0.5, 18), steel, [0, 0.42, -5.35], along), part(new THREE.TorusGeometry(0.3, 0.05, 8, 20), bronze, [0, 0.42, -5.55])); // pendorong tengah
+    glow.push(part(cylinder(0.2, 0.2, 0.03, 16), 0x0a7c8c, [0, 0.42, -5.61], along));
+    const plate = (points, depth, bevel) => new THREE.ExtrudeGeometry(new THREE.Shape(points.map(p => new THREE.Vector2(...p))),
+      { depth, bevelEnabled: bevel, bevelSize: 0.03, bevelThickness: 0.03, bevelSegments: 2 }).rotateY(-Math.PI / 2);
+    const fin = plate([[-1.6, 0], [0.9, 0], [-1.2, 1.3], [-2.1, 1.4]], 0.08, true), wing = plate([[-1.6, 0], [2.8, 0], [-0.6, 1.3], [-1.6, 1.3]], 0.1, true);
+    for (const side of [-1, 1]) {
+      const x = side * 1.68, y = 0.74, ring = (r, thick, color, z) => metal.push(part(new THREE.TorusGeometry(r, thick, 8, 28), color, [x, y, z]));
+      trim.push(
+        part(fin.clone(), graphite, [side * 1.68, 1.02, -3.6], [0, 0, side * -0.42]), part(wing.clone(), silver, [side * 0.85, 0.58, -1.9], [0, 0, side * -1.45]),
+        part(cylinder(0.42, 0.42, 1.1, 24), silver, [x, y, -2.25], along));
+      // Mesin: saluran masuk, badan bubut, sirip pendingin, sambungan, nosel dengan warna panas.
+      metal.push(
+        part(cylinder(0.4, 0.33, 2.3, 24), steel, [x, y, -3.95], along), part(cylinder(0.31, 0.31, 0.1, 20), 0x20262b, [x, y, -1.72], along),
+        part(new THREE.ConeGeometry(0.15, 0.6, 16), steel, [x, y, -1.45], along), part(cylinder(0.34, 0.42, 0.42, 24), bronze, [x, y, -5.25], along),
+        part(cylinder(0.42, 0.38, 0.4, 24), 0x4d5a70, [x, y, -5.62], along),
+        part(cylinder(0.055, 0.075, 2.2, 12), steel, [side * 1.42, 0.52, 0.7], along), part(cylinder(0.1, 0.1, 0.45, 12), 0x2b3238, [side * 1.42, 0.52, 1.5], along),
+        part(cylinder(0.05, 0.05, 1.1, 8), steel, [side * 1.22, 0.92, -3.7], [0, 0, Math.PI / 2 + side * 0.25]), part(cylinder(0.05, 0.05, 1.1, 8), steel, [side * 1.22, 0.92, -4.3], [0, 0, Math.PI / 2 + side * 0.25]),
+        part(cylinder(0.04, 0.04, 1.9, 8), bronze, [side * 1.68 - side * 0.3, 1.07, -3.9], along));
+      ring(0.4, 0.065, steel, -1.7); ring(0.425, 0.03, 0x20262b, -2.82); ring(0.4, 0.045, bronze, -5.03);
+      for (let k = 0; k < 6; k++) ring(0.4 - k * 0.006, 0.028, 0x707b84, -3.1 - k * 0.2);
+      glow.push(
+        part(cylinder(0.33, 0.33, 0.04, 20), 0x0a7c8c, [x, y, -5.8], along), part(cylinder(0.19, 0.19, 0.05, 16), 0x3fdcff, [x, y, -5.82], along),
+        part(new THREE.TorusGeometry(0.405, 0.022, 6, 28), engine, [x, y, -4.62]), part(box(0.05, 0.05, 0.85), engine, [side * 2.23, 2.33, -5.25], [0.11, 0, side * -0.42]));
+    }
+    const group = new THREE.Group(), add = (geometry, material, shadow = true) => {
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.castShadow = mesh.receiveShadow = shadow;
+      group.add(mesh);
+    };
+    add(hull, materials.hull); add(merge(trim), materials.trim); add(merge(metal), materials.metal); add(merge(glow), materials.glow, false);
+    add(new THREE.SphereGeometry(1, 32, 18).scale(0.55, 0.5, 1.95).translate(0, 1.0, 0.35), materials.glass, false);
+    this.engineLight = new THREE.PointLight(COLOR.engine, 1.1, 12, 1.8);
+    this.engineLight.position.set(0, 0.9, -7.2);
+    this.engineLight.layers.enable(REFLECTED);
+    group.add(this.engineLight);
+    return group;
+  }
+
+  update(dt, time, target) {
+    const { path } = this, ahead = path.sample(this.z + 14).curve;
+    this.speed = damp(this.speed, CONFIG.boatSpeed * (1.12 - Math.min(0.3, Math.abs(ahead) * 32)), 1.1, dt);
+    const from = Math.floor(this.z);
+    this.z = path.advance(this.z, this.speed * dt);
+    this.distance += this.speed * dt;
+
+    // Autopilot: ambil sisi dalam tikungan, sedikit bergeser ke arah target.
+    const wanted = clamp(ahead * 560 + (target ? target.lat * 0.35 : 0), -7, 7);
+    this.latSpeed = damp(this.latSpeed, clamp((wanted - this.lat) * 1.2, -7, 7), 2.4, dt);
+    this.lat += this.latSpeed * dt;
+    for (let i = from; i <= Math.floor(this.z); i++) this.wake[i & 127] = this.lat;
+
+    const curve = path.sample(this.z).curve;
+    this.bank = damp(this.bank, clamp(-curve * 52 - this.latSpeed * 0.035, -0.55, 0.55), 3.6, dt);
+    path.place(this.z, this.lat, 0, this.position);
+    const bow = WaterSystem.height(this.position.x, this.z + 4, time), stern = WaterSystem.height(this.position.x, this.z - 3, time);
+    this.position.y = (bow + stern) / 2 + 0.18 + Math.abs(this.bank) * 0.45;
+    this.group.position.copy(this.position);
+    this.group.rotation.set(-0.05 - (bow - stern) / 7 * 0.7, path.heading(this.z) + this.latSpeed * 0.03 + curve * 9, this.bank);
+  }
+
+  readWake(out) {
+    const cos = this.path.sample(this.z).cos;
+    for (let i = 0; i < out.length; i++) out[i] = this.wake[Math.floor(this.z - i * 5 * cos) & 127];
+  }
+
+  muzzle(side) {
+    return { z: this.path.advance(this.z, 2.8), lat: this.lat + side * 1.42, y: this.position.y + 0.62 + side * Math.sin(this.bank) * 1.42 };
+  }
+}
+
+/* ============================================================================
+   15. CAMERA CONTROLLER: kamera kejar dengan peredaman.
+============================================================================ */
+class CameraController {
+  constructor(path) {
+    this.path = path;
+    this.view = new THREE.PerspectiveCamera(62, 9 / 16, 0.5, 2000);
+    this.look = new THREE.Vector3();
+    this.reset();
+  }
+
+  reset() { this.lat = 0; this.roll = 0; this.trauma = 0; this.back = 19; }
+  shake(amount) { if (!REDUCED_MOTION) this.trauma = Math.min(1, this.trauma + amount); }
+
+  update(dt, time, boat) {
+    // Posisi diambil dari jalur di belakang kapal, jadi kamera masuk tikungan sedikit terlambat.
+    this.lat = damp(this.lat, boat.lat * 0.8, 2.8, dt);
+    this.back = damp(this.back, 19 + (boat.speed - CONFIG.boatSpeed) * 0.12, 2, dt);
+    this.roll = damp(this.roll, REDUCED_MOTION ? 0 : boat.bank * 0.2, 2.6, dt);
+    this.trauma = Math.max(0, this.trauma - dt * 1.7);
+    const k = this.trauma ** 2, { path } = this;
+    path.place(path.advance(boat.z, -this.back), this.lat + Math.sin(time * 41) * k * 0.5, 6.6 + Math.sin(time * 53) * k * 0.4, this.view.position);
+    path.place(path.advance(boat.z, 25), this.lat * 0.75, 1.6, this.look);
+    this.view.lookAt(this.look);
+    this.view.rotateZ(-this.roll + Math.sin(time * 37) * k * 0.025);
+    this.view.updateMatrixWorld();
+  }
+}
+
+/* ============================================================================
+   16. ENEMY SYSTEM: drone dan hovercraft, didaur ulang dari kumpulan tetap.
+============================================================================ */
+const ENEMY_TYPES = {
+  drone: { name: 'Drone', height: 5.5, weave: 7, radius: 3 },
+  hovercraft: { name: 'Hovercraft', height: 1.2, weave: 5, radius: 3 },
+};
+
+class EnemySystem {
+  constructor(scene, path, materials) {
+    this.path = path;
+    this.enemies = Array.from({ length: CONFIG.enemyCount }, (_, slot) => {
+      const group = new THREE.Group(), models = { drone: EnemySystem.buildDrone(materials), hovercraft: EnemySystem.buildHovercraft(materials) };
+      group.rotation.order = 'YXZ';
+      group.add(...Object.values(models));
+      scene.add(group);
+      return { slot, group, models, position: new THREE.Vector3(), velocity: new THREE.Vector3() };
+    });
+    this.reset();
+  }
+
+  reset() {
+    this.destroyed = 0;
+    for (const e of this.enemies) { e.alive = e.group.visible = false; e.wreck = 0; e.respawn = 0.4 + e.slot * 1.1; }
+  }
+
+  static assemble(parts, glow, materials) {
+    const body = new THREE.Mesh(merge(parts), materials.enemy);
+    body.castShadow = true;
+    return new THREE.Group().add(body, new THREE.Mesh(merge(glow), materials.glow));
+  }
+
+  static buildDrone(materials) {
+    const { enemyHull: hull, enemyTrim: trim, enemyGlow: light } = COLOR;
+    const parts = [part(new THREE.OctahedronGeometry(1.3).scale(1, 0.75, 1.4), hull), part(box(5.4, 0.16, 0.5), hull), part(box(0.5, 0.3, 2.4), trim, [0, 0.72, 0])];
+    const glow = [part(new THREE.SphereGeometry(0.42, 12, 8), light, [0, 0, -1.25])];
+    for (const x of [-1, 1]) {
+      parts.push(part(new THREE.TorusGeometry(1.05, 0.16, 6, 18), trim, [x * 3, 0, 0], [Math.PI / 2, 0, 0]), part(box(0.1, 1.3, 0.8), hull, [x * 1, 0.9, -0.5], [-0.35, 0, x * -0.4]));
+      glow.push(part(new THREE.TorusGeometry(0.72, 0.05, 6, 18), light, [x * 3, 0, 0], [Math.PI / 2, 0, 0]));
+    }
+    return EnemySystem.assemble(parts, glow, materials);
+  }
+
+  static buildHovercraft(materials) {
+    const { enemyHull: hull, enemyTrim: trim, enemyGlow: light } = COLOR;
+    const parts = [
+      Speedboat.hullGeometry([[-3, 1.7, 0.7, -0.5], [0, 2, 0.8, -0.6], [2.4, 1.3, 0.7, -0.4], [3.8, 0.3, 0.4, 0]], (x, y) => y < 0.05 ? 0x1e2227 : hull),
+      part(box(1.5, 0.8, 1.9), trim, [0, 1, 0]), part(box(0.8, 0.5, 1), hull, [0, 1.6, -0.1])];
+    const glow = [part(box(2.4, 0.09, 0.08), light, [0, 0.35, -3.03])];
+    for (const x of [-1, 1]) {
+      parts.push(part(new THREE.TorusGeometry(0.85, 0.15, 6, 18), trim, [x * 1, 1.45, -2.2]), part(box(1.5, 0.1, 0.12), hull, [x * 1, 1.45, -2.2]));
+      glow.push(part(new THREE.TorusGeometry(0.62, 0.05, 6, 18), light, [x * 1, 1.45, -2.25]));
+    }
+    return EnemySystem.assemble(parts, glow, materials);
+  }
+
+  spawn(e, boat) {
+    e.type = Math.random() < 0.6 ? 'drone' : 'hovercraft';
+    e.stats = ENEMY_TYPES[e.type];
+    for (const k in e.models) { e.models[k].visible = k === e.type; e.models[k].children[1].visible = true; }
+    e.z = this.path.advance(boat.z, rand(230, 280));
+    e.lat = 0; e.y = e.stats.height; e.speed = boat.speed; e.phase = rand(0, TAU); e.age = 0;
+    e.alive = e.group.visible = true;
+    this.path.place(e.z, e.lat, e.y, e.position);
+  }
+
+  update(dt, time, boat, effects) {
+    for (const e of this.enemies) {
+      if (e.wreck) { this.fall(e, dt, time, boat, effects); continue; }
+      if (!e.alive) { if ((e.respawn -= dt) <= 0) this.spawn(e, boat); continue; }
+      e.age += dt;
+      // Terkejar sampai jarak jaga di depan kapal, lalu mempertahankannya.
+      const hold = 42 + e.slot * 17, gap = e.z - boat.z;
+      e.speed = damp(e.speed, boat.speed + clamp((hold - gap) * 0.8, -46, 28), 3, dt);
+      e.z = this.path.advance(e.z, e.speed * dt);
+      const before = e.lat;
+      e.lat = damp(e.lat, Math.sin(e.age * 0.9 + e.phase) * e.stats.weave + (e.slot - 1) * 3, 2, dt);
+      e.y = e.stats.height + Math.sin(time * 2.4 + e.phase) * (e.type === 'drone' ? 0.9 : 0.12);
+      e.velocity.copy(e.position);
+      this.path.place(e.z, e.lat, e.y, e.position);
+      e.velocity.subVectors(e.position, e.velocity).divideScalar(Math.max(dt, 1e-4));
+      e.group.position.copy(e.position);
+      e.group.rotation.set(e.type === 'drone' ? 0.15 : 0, this.path.heading(e.z), clamp((before - e.lat) / Math.max(dt, 1e-4) * 0.05, -0.45, 0.45));
+      e.group.scale.setScalar(Math.min(1, e.age * 2) * 1.7);
+      if (e.type === 'hovercraft') effects.water.skirt(e, dt);
+    }
+  }
+
+  nearest(boat) {
+    let best = null;
+    for (const e of this.enemies) if (e.alive && e.z - boat.z < CONFIG.fireRange && e.z > boat.z + 8 && (!best || e.z < best.z)) best = e;
+    return best;
+  }
+
+  /** Tabrakan: proyektil bergerak dari z lama ke z baru; kena bila melewati target dalam radiusnya. */
+  collide(p, nextZ) {
+    return this.enemies.find(e => e.alive && nextZ >= e.z - 1.5 && p.z <= e.z + 1.5 && Math.hypot(p.lat - e.lat, p.y - e.y) < e.stats.radius);
+  }
+
+  destroy(e, effects) {
+    e.alive = false;
+    e.wreck = 1; // 1 = jatuh terbakar, 2 = tenggelam
+    e.fall = 5; e.tumble = e.slot % 2 ? 1 : -1;
+    e.models[e.type].children[1].visible = false; // lampu padam
+    this.destroyed++;
+    effects.explosions.burst(e.position, e.velocity);
+  }
+
+  /** Bangkai jatuh ke sungai, membentur air, lalu tenggelam. */
+  fall(e, dt, time, boat, effects) {
+    const sinking = e.wreck === 2, { rotation } = e.group, slow = sinking ? 2.5 : 0.7;
+    e.fall = sinking ? damp(e.fall, e.z - boat.z < 45 ? -16 : -4.5, 5, dt) : e.fall - 24 * dt;
+    e.speed = damp(e.speed, 0, slow, dt);
+    e.z = this.path.advance(e.z, e.speed * dt);
+    e.y += e.fall * dt;
+    this.path.place(e.z, e.lat, e.y, e.position);
+    e.velocity.set(Math.sin(this.path.heading(e.z)) * e.speed, e.fall, Math.cos(this.path.heading(e.z)) * e.speed);
+    e.group.position.copy(e.position);
+    rotation.x += dt * (sinking ? 0.25 : 1.3); rotation.z += dt * e.tumble * (sinking ? 0.3 : 2.4);
+    if (!sinking) {
+      effects.explosions.burn(e, dt);
+      if (e.fall < 0 && e.y <= WaterSystem.height(e.position.x, e.position.z, time) + 0.4) {
+        e.wreck = 2; e.fall = -2;
+        effects.water.impact(e.position, e.velocity, e.type === 'drone' ? 1 : 1.15);
+      }
+    } else if (e.y < -6) { e.group.visible = false; e.wreck = 0; e.respawn = rand(0.3, 1); }
+  }
+}
+
+/* ============================================================================
+   17. PARTIKEL GPU
+   CPU hanya menulis data kelahiran (asal, kecepatan, waktu lahir, umur, seed, ukuran,
+   jenis, intensitas) satu kali per partikel. Posisi, ukuran, warna, dan opacity pada
+   setiap frame dihitung vertex shader dari age = uTime - birthTime.
+
+   motion: [hambatan udara, gravitasi (negatif = naik), turbulensi]
+   grow:   [laju membesar m/detik, perlambatan]     fade: [lama muncul, pangkat pudar]
+   shape:  0 gumpalan, 1 api, 2 goresan bercahaya, 3 cahaya bulat, 4 goresan air
+   erode:  seberapa cepat noise mengikis bentuk (bawaan 0.38)
+   from/to: warna awal dan akhir. Untuk shape 0 dan 4 = albedo, lainnya = cahaya HDR.
+============================================================================ */
+const PARTICLES = {
+  flash:   { motion: [2, 0, 0], grow: [80, 14], fade: [0, 1.6], alpha: 1, shape: 3, from: [13, 9.5, 5], to: [9, 3, 0.6] },
+  fire:    { motion: [3.2, -7, 1.6], grow: [8, 3.2], fade: [0.03, 0.8], alpha: 1, shape: 1, from: [1, 1, 1], to: [1, 1, 1] },
+  spark:   { motion: [0.9, 22, 0.3], grow: [0, 1], fade: [0, 0.7], alpha: 1, shape: 2, from: [10, 7, 3], to: [6, 1.3, 0.15] },
+  smoke:   { motion: [1.6, -3.4, 2.4], grow: [4.2, 0.9], fade: [0.14, 1.2], alpha: 0.85, shape: 0, from: [0.05, 0.05, 0.055], to: [0.17, 0.17, 0.18] },
+  trail:   { motion: [2.2, -0.7, 1], grow: [1.7, 0.45], fade: [0.04, 1.3], alpha: 0.5, shape: 0, from: [0.75, 0.78, 0.8], to: [0.17, 0.17, 0.19] },
+  plume:   { motion: [2, 0, 0], grow: [-2, 0.1], fade: [0, 1.2], alpha: 1, shape: 3, from: [2, 7, 8.5], to: [0.1, 0.8, 2.4] },
+  energy:  { motion: [1.4, 4, 0.6], grow: [0, 1], fade: [0, 0.8], alpha: 1, shape: 2, from: [1.6, 6, 8], to: [0.05, 0.7, 3.5] },
+  exhaust: { motion: [1.8, -0.8, 0.8], grow: [2.4, 0.8], fade: [0.15, 1.4], alpha: 0.16, shape: 0, from: [0.55, 0.65, 0.7], to: [0.4, 0.44, 0.48] },
+  splash:  { motion: [0.5, 21, 0.5], grow: [2.2, 1.3], fade: [0.04, 0.7], alpha: 0.85, shape: 0, erode: 1, from: [1.25, 1.45, 1.45], to: [0.8, 1.1, 1.15] },
+  spray:   { motion: [0.8, 16, 0.5], grow: [1.5, 1.5], fade: [0.05, 1], alpha: 0.36, shape: 0, erode: 1.1, from: [1.1, 1.3, 1.3], to: [0.8, 1, 1.05] },
+  droplet: { motion: [0.25, 22, 0], grow: [0, 1], fade: [0, 0.4], alpha: 0.9, shape: 4, from: [0.75, 0.95, 0.97], to: [0.6, 0.85, 0.9] },
+  mist:    { motion: [1.7, 0.8, 1], grow: [3.4, 0.9], fade: [0.15, 1.3], alpha: 0.3, shape: 0, from: [0.75, 0.86, 0.88], to: [0.7, 0.8, 0.84] },
+  debris:  { motion: [0.35, 24, 0], grow: [0, 1], fade: [0, 0], alpha: 1, shape: 0, from: [1, 1, 1], to: [1, 1, 1] },
+};
+Object.values(PARTICLES).forEach((kind, id) => { kind.id = id; });
+
+/** Gerak tertutup (closed form): dipakai billboard dan serpihan, jadi hukum geraknya sama. */
+const PARTICLE_MOTION_GLSL = /* glsl */`
+  uniform float uTime;
+  attribute vec3 aVelocity; attribute vec4 aBirth; attribute vec2 aKind; // aBirth: birthTime, lifetime, seed, size; aKind: type, intensity
+  const vec3 MOTION[${Object.keys(PARTICLES).length}] = vec3[](${Object.values(PARTICLES).map(k => `vec3(${k.motion.map(v => v.toFixed(3))})`)});
+  vec3 travel(vec3 origin, vec3 velocity, float age, float seed, vec3 m) {
+    float s = (1. - exp(-m.x * age)) / m.x;               // jarak tempuh per satuan kecepatan setelah hambatan udara
+    vec3 p = origin + velocity * s;
+    p.y -= m.y * (age - s) / m.x;                         // gravitasi menuju kecepatan terminal
+    vec3 q = origin * vec3(.21, .3, .21) + seed * 2.2;    // tetangga mendapat dorongan mirip, jadi jejak tetap menyambung
+    p += m.z * age / (1. + age * .4) * (sin(q.yzx * 1.7 + age * vec3(1.3, .9, 1.1)) + .5 * sin(q.zxy * 3.9 - age * 2.1)) * vec3(1., .55, 1.);
+    p.z -= ${CONFIG.period.toFixed(1)} * floor((p.z - cameraPosition.z) / ${CONFIG.period.toFixed(1)} + .5); // salinan periodik terdekat: buffer tak perlu ditulis ulang di batas dunia
+    return p;
+  }`;
+
+/** Slot berkapasitas tetap. Slot hanya dipakai lagi setelah umur partikelnya habis. */
+class ParticlePool {
+  constructor(capacity) { this.expires = new Float64Array(capacity); this.clear(); }
+
+  clear() { this.expires.fill(0); this.cursor = 0; this.active = 0; this.dropped = 0; }
+
+  /** Nomor slot kosong pertama, atau -1 bila penuh: partikel baru dilewati, yang hidup tidak ditimpa. */
+  take(now, until) {
+    const { expires } = this;
+    while (this.cursor < expires.length && expires[this.cursor] > now) this.cursor++;
+    if (this.cursor === expires.length) { this.dropped++; return -1; }
+    expires[this.cursor] = until;
+    this.active = Math.max(this.active, this.cursor + 1);
+    return this.cursor++;
+  }
+
+  /** Awal frame: cari dari depan lagi, dan pendekkan rentang aktif. */
+  settle(now) {
+    this.cursor = 0;
+    while (this.active > 0 && this.expires[this.active - 1] <= now) this.active--;
+  }
+}
+
+/* ============================================================================
+   18. PARTICLE LIGHTING: matahari, atmosfer, dan kedalaman scene untuk semua partikel.
+============================================================================ */
+class ParticleLightingSystem {
+  static VERTEX = /* glsl */`
+    ${AtmosphericScattering.GLSL}
+    varying vec3 vAir, vHaze, vSunView; varying float vSunlit, vForward;
+    void lightParticle(vec3 p, float emissive) {
+      vSunlit = sunVisibility(p);
+      vAir = airTransmittance(p);                                        // sama dengan yang dipakai gunung
+      vHaze = emissive > .5 ? vec3(0.) : aerialPerspective(vec3(0.), p, vSunlit); // cahaya aditif hanya diserap, tidak menambah kabut
+      vSunView = (viewMatrix * vec4(uSunDir, 0.)).xyz;
+      vForward = pow(max(dot(normalize(p - cameraPosition), uSunDir), 0.), 5.);
+    }`;
+
+  static DEPTH = /* glsl */`
+    uniform sampler2D tDepth; uniform vec2 uResolution, uClip;
+    // 0 saat partikel menyentuh atau berada di belakang permukaan, 1 bila berjarak lebih dari softness.
+    float softDepth(float depth, float softness) {
+      float z = texture2D(tDepth, gl_FragCoord.xy / uResolution).x;
+      float scene = uClip.x * uClip.y / (uClip.y - z * (uClip.y - uClip.x));
+      return clamp((scene - depth) / softness, 0., 1.);
+    }`;
+
+  static FRAGMENT = /* glsl */`
+    ${ParticleLightingSystem.DEPTH}
+    uniform vec3 uParticleSun, uParticleAmbient; varying vec3 vAir, vHaze, vSunView; varying float vSunlit, vForward;
+    // thin: 1 di tepi tipis. Cahaya dari belakang menembus bagian tipis dan menjadi garis tepi hangat.
+    vec3 lightVolume(vec3 albedo, vec3 normal, float thin) {
+      float wrap = max(dot(normal, vSunView) * .6 + .4, 0.);
+      return albedo * (uParticleAmbient * (.75 + .25 * normal.y) + uParticleSun * vSunlit * wrap)
+        + uParticleSun * vSunlit * vForward * thin * (.12 + albedo * .5);
+    }`;
+
+  constructor(renderer, post, noise) {
+    this.maxPoint = renderer.getContext().getParameter(renderer.getContext().ALIASED_POINT_SIZE_RANGE)[1];
+    this.uniforms = {
+      ...AtmosphericScattering.UNIFORMS, uTime: { value: 0 }, uScale: { value: 1 }, uMaxPoint: { value: this.maxPoint }, uCameraVelocity: { value: new THREE.Vector3() },
+      tDepth: { value: post.target.depthTexture }, tNoise: { value: noise }, uResolution: { value: new THREE.Vector2(1, 1) }, uClip: { value: new THREE.Vector2(0.5, 2000) },
+      uParticleSun: { value: new THREE.Color() }, uParticleAmbient: { value: new THREE.Color() },
+    };
+  }
+
+  /** Dipanggil saat mulai dan setiap kali matahari diubah. */
+  sync({ sun, ambient }) {
+    this.uniforms.uParticleSun.value.copy(sun.color).multiplyScalar(sun.intensity / Math.PI);
+    this.uniforms.uParticleAmbient.value.copy(ambient.color).multiplyScalar(ambient.intensity * 1.5);
+  }
+
+  resize(width, height, camera) {
+    this.uniforms.uResolution.value.set(width, height);
+    this.uniforms.uClip.value.set(camera.near, camera.far);
+    this.uniforms.uScale.value = height / (2 * Math.tan(camera.fov * Math.PI / 360));
+  }
+}
+
+/* ============================================================================
+   19. GPU PARTICLE SYSTEM: buffer atribut, shader, dan penulisan data kelahiran.
+============================================================================ */
+class GPUParticleSystem {
+  static STRIDE = 12;
+
+  /** Satu material untuk semua jenis. Alpha premultiplied: cahaya keluar dengan alpha 0 (aditif), asap dan air dengan alpha penuh. */
+  static material(lighting) {
+    const kinds = Object.values(PARTICLES), list = (type, pick) => `${type}[](${kinds.map(k => `${type}(${pick(k).map(v => v.toFixed(3))})`)})`, n = kinds.length;
+    return new THREE.ShaderMaterial({
+      uniforms: lighting.uniforms, transparent: true, depthTest: false, depthWrite: false, // kedalaman diuji di softDepth
+      blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+      vertexShader: `
+        ${PARTICLE_MOTION_GLSL} ${ParticleLightingSystem.VERTEX}
+        uniform float uScale, uMaxPoint; uniform vec3 uCameraVelocity;
+        const vec4 GROW[${n}] = ${list('vec4', k => [...k.grow, ...k.fade])};
+        const vec4 FROM[${n}] = ${list('vec4', k => [...k.from, k.alpha])};
+        const vec4 TO[${n}] = ${list('vec4', k => [...k.to, k.shape])};
+        const float ERODE[${n}] = float[](${kinds.map(k => (k.erode ?? 0.38).toFixed(2))});
+        varying vec4 vColor, vShape; varying vec3 vStreak; varying float vDepth, vSoft, vAge, vHeat, vLod;
+        void main() {
+          gl_Position = vec4(2., 2., 2., 1.); gl_PointSize = 0.; // di luar layar kecuali terbukti hidup
+          float age = uTime - aBirth.x, life = aBirth.y;
+          if (age < 0. || age >= life) return;
+          int kind = int(aKind.x + .5); float t = age / life, seed = aBirth.z;
+          vec4 grow = GROW[kind], from = FROM[kind], to = TO[kind];
+          vec3 world = travel(position, aVelocity, age, seed, MOTION[kind]);
+          vec4 mv = viewMatrix * vec4(world, 1.);
+          vDepth = -mv.z;
+          if (vDepth < .6) return;
+          float size = max(aBirth.w + grow.x * (.7 + .6 * seed) * (1. - exp(-grow.y * age)) / grow.y, .01);
+          bool streak = to.w == 2. || to.w == 4.;
+          float alpha = from.w * smoothstep(0., grow.z + 1e-4, t) * pow(1. - t, grow.w);
+          if (!streak) alpha *= kind == ${PARTICLES.trail.id} ? smoothstep(16., 38., vDepth) : smoothstep(3., 11., vDepth); // tidak menutupi kamera; jejak rudal juga tidak menutupi kapal
+          if (alpha < .004) return;
+          gl_Position = projectionMatrix * mv;
+          float width = size * uScale / vDepth, total = width;
+          vStreak = vec3(1., 0., 0.);
+          if (streak) { // memanjang searah gerak relatif terhadap kamera, seperti jejak rana
+            vec3 m = MOTION[kind], now = aVelocity * exp(-m.x * age); now.y -= m.y * (1. - exp(-m.x * age)) / m.x;
+            vec4 tail = projectionMatrix * viewMatrix * vec4(world - (now - uCameraVelocity) * (kind == ${PARTICLES.spark.id} ? .022 : .009), 1.);
+            vec2 d = (gl_Position.xy / gl_Position.w - tail.xy / tail.w) * uScale * vec2(.6, .6);
+            float along = min(length(d), kind == ${PARTICLES.spark.id} ? 46. : min(width * 4., 18.));
+            alpha *= smoothstep(5., 16., vDepth);
+            if (width < 1.6) { alpha *= width / 1.6; width = 1.6; } // lebih kecil dari satu piksel: redupkan, jangan berkedip
+            total = along + width;
+            vStreak = vec3(along > .5 ? normalize(d) : vec2(1., 0.), width / total);
+          }
+          gl_PointSize = min(total, uMaxPoint);
+          vLod = log2(128. * .38 / gl_PointSize); // eksplisit: sebagian driver memecah titik jadi dua segitiga dan salah menghitung mipmap di garis temunya
+          vColor = vec4(mix(from.rgb, to.rgb, sqrt(t)), alpha);
+          if (to.w > .5 && to.w < 3.5) vColor.rgb *= aKind.y;
+          vShape = vec4(to.w, seed, t, ERODE[kind]);
+          if (to.w == 3. || to.w == 1.) vDepth -= min(size * .5, 3.); // cahaya meluap ke depan objek di pusatnya
+          vSoft = clamp(size * .45, .12, 2.2); vAge = age;
+          vHeat = kind == ${PARTICLES.smoke.id} ? aKind.y * exp(-age * 3.6) : 0.;
+          lightParticle(world, to.w > .5 && to.w < 3.5 ? 1. : 0.);
+        }`,
+      fragmentShader: `
+        ${ParticleLightingSystem.FRAGMENT}
+        uniform sampler2D tNoise;
+        varying vec4 vColor, vShape; varying vec3 vStreak; varying float vDepth, vSoft, vAge, vHeat, vLod;
+        // Warna benda panas: merah gelap, oranye, kuning, putih kekuningan.
+        vec3 blackbody(float h) { return vec3(1.7, .16, .015) * smoothstep(0., .35, h) + vec3(2.6, 1.15, .1) * smoothstep(.25, .7, h) + vec3(3.4, 3.1, 1.7) * smoothstep(.62, 1.05, h); }
+        void main() {
+          vec2 q = gl_PointCoord * 2. - 1.; q.y = -q.y;
+          float shape = vShape.x, seed = vShape.y, t = vShape.z, r2 = dot(q, q);
+          if (shape == 2. || shape == 4.) {
+            float along = dot(q, vStreak.xy), across = abs(dot(q, vec2(-vStreak.y, vStreak.x)));
+            float d = length(vec2(max(abs(along) - (1. - vStreak.z), 0.), across)) / vStreak.z;
+            float a = smoothstep(1., .1, d) * vColor.a * (shape == 2. ? mix(.35, 1., along * .5 + .5) : 1.) * softDepth(vDepth, vSoft);
+            if (a < .004) discard;
+            if (shape == 2.) gl_FragColor = vec4(vColor.rgb * vAir * a, 0.);
+            else gl_FragColor = vec4((lightVolume(vColor.rgb, vec3(0., .5, .8), 1.6) * vAir + vHaze) * a, a);
+            return;
+          }
+          if (r2 >= 1.) discard;
+          if (shape == 3.) {
+            float a = vColor.a * softDepth(vDepth, vSoft), core = exp(-r2 * 7.) + .25 * exp(-r2 * 2.2) * (1. - r2);
+            gl_FragColor = vec4(vColor.rgb * vAir * core * a, 0.);
+            return;
+          }
+          // Gumpalan: bola lunak yang dikikis noise, berputar pelan, makin terkikis seiring umur.
+          float turn = seed * 6.283 + vAge * (seed - .5) * .9, c = cos(turn), s = sin(turn);
+          mat2 spin = mat2(c, s, -s, c);
+          vec2 uv = spin * q * .19 + vec2(seed * 7.3, seed * 3.1);
+          vec4 broad = textureLod(tNoise, uv + vAge * .015, vLod), fine = textureLod(tNoise, uv * 2.7 - vAge * .04, vLod + 1.43);
+          float grain = broad.b * .65 + fine.a * .35, body = (1. - r2) * (1. - r2 * .3);
+          float density = smoothstep(.0, .5, body * 1.15 + (grain - .5) * 1.5 * (.55 + r2) - .18 - t * vShape.w);
+          float a = density * vColor.a * softDepth(vDepth, vSoft);
+          if (a < .004) discard;
+          if (shape == 1.) {
+            float heat = density * (1.12 - t * 1.05) + (fine.b - .5) * .7 - r2 * .3 - (1. - grain) * .45 + .12;
+            gl_FragColor = vec4(blackbody(heat) * vColor.rgb * vAir * a, a * (.5 + .3 * t)); // api ikut menutup latar, jadi gumpalan di depan tetap terbaca dan tidak menumpuk menjadi putih
+            return;
+          }
+          vec2 bump = (broad.rg * 2. - 1.) * .8 + (fine.rg * 2. - 1.) * .5;
+          vec3 normal = normalize(vec3(q + bump * spin, sqrt(1. - r2) * .9 + .15));
+          vec3 color = lightVolume(vColor.rgb * (.65 + .7 * grain), normal, (1. - density) * (1. - density * .5) + r2 * .15);
+          color = color * vAir + vHaze + blackbody(density * vHeat + (fine.b - .5) * .4) * step(.02, vHeat) * vHeat * vAir;
+          gl_FragColor = vec4(color * a, a);
+        }`,
+    });
+  }
+
+  constructor(capacity, build, options) {
+    const { STRIDE } = GPUParticleSystem;
+    this.pool = new ParticlePool(capacity);
+    this.data = new Float32Array(capacity * STRIDE);
+    this.buffer = options.shape ? new THREE.InstancedInterleavedBuffer(this.data, STRIDE) : new THREE.InterleavedBuffer(this.data, STRIDE);
+    this.buffer.setUsage(THREE.DynamicDrawUsage);
+    const g = this.geometry = options.shape ? new THREE.InstancedBufferGeometry().copy(options.shape) : new THREE.BufferGeometry();
+    [[options.shape ? 'aOrigin' : 'position', 3], ['aVelocity', 3], ['aBirth', 4], ['aKind', 2]].reduce((at, [name, size]) => {
+      g.setAttribute(name, new THREE.InterleavedBufferAttribute(this.buffer, size, at));
+      return at + size;
+    }, 0);
+    this.instanced = !!options.shape;
+    this.mesh = build(g);
+    this.mesh.frustumCulled = false; // posisi hanya diketahui GPU; yang di belakang kamera disaring saat lahir dan di vertex shader
+    this.random = options.random; this.camera = options.camera;
+    this.spawned = 0; this.uploads = 0; this.written = false;
+  }
+
+  /** Tulis data kelahiran ke satu slot. at = waktu lahir, boleh sedikit di masa lalu atau di depan. */
+  spawn(kind, now, pos, vx, vy, vz, life, size, intensity = 1, at = now) {
+    const L = CONFIG.period, ahead = mod(pos.z - this.camera.position.z + L / 2, L) - L / 2;
+    if (ahead < -8) return;
+    const slot = this.pool.take(now, at + life + 0.02);
+    if (slot < 0) return;
+    const { data } = this, { STRIDE } = GPUParticleSystem, ranges = this.buffer.updateRanges, start = slot * STRIDE;
+    data[start] = pos.x; data[start + 1] = pos.y; data[start + 2] = pos.z;
+    data[start + 3] = vx; data[start + 4] = vy; data[start + 5] = vz;
+    data[start + 6] = at; data[start + 7] = life; data[start + 8] = this.random(); data[start + 9] = size;
+    data[start + 10] = PARTICLES[kind].id; data[start + 11] = intensity;
+    const last = ranges[ranges.length - 1];
+    if (last && last.start + last.count === start) last.count += STRIDE; else this.buffer.addUpdateRange(start, STRIDE);
+    this.written = true; this.spawned++;
+  }
+
+  /** Akhir frame: kirim hanya slot yang baru ditulis, dan gambar hanya rentang yang masih hidup. */
+  flush(now) {
+    const { pool, buffer } = this;
+    if (this.written) {
+      if (buffer.updateRanges.length > 64) { buffer.clearUpdateRanges(); buffer.addUpdateRange(0, pool.active * GPUParticleSystem.STRIDE); }
+      buffer.needsUpdate = true; this.uploads++; this.written = false;
+    }
+    pool.settle(now);
+    if (this.instanced) this.geometry.instanceCount = pool.active; else this.geometry.setDrawRange(0, pool.active);
+    this.mesh.visible = pool.active > 0;
+  }
+
+  clear() {
+    this.pool.clear();
+    this.data.fill(0);
+    this.buffer.clearUpdateRanges();
+    this.buffer.needsUpdate = true;
+  }
+}
+
+/* ============================================================================
+   20. EXPLOSION SYSTEM: kilat, bola api, percikan, serpihan, dan asap gelap.
+============================================================================ */
+class ExplosionSystem {
+  constructor(fx, scene, material) {
+    this.fx = fx;
+    // Serpihan: mesh instanced yang posisi dan putarannya juga dihitung vertex shader.
+    material.onBeforeCompile = shader => {
+      AtmosphericScattering.apply(shader);
+      shader.uniforms.uTime = fx.lighting.uniforms.uTime;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', `#include <common>\nattribute vec3 aOrigin; ${PARTICLE_MOTION_GLSL}`)
+        .replace('#include <begin_vertex>', `
+          float age = uTime - aBirth.x, seed = aBirth.z, turn = age * (5. + seed * 14.);
+          vec3 axis = normalize(vec3(sin(seed * 41.), cos(seed * 67.), sin(seed * 23. + 1.)));
+          vec3 local = position * aBirth.w * vec3(1., .45 + seed * .5, 1.3) * step(0., age) * step(age, aBirth.y);
+          local = local * cos(turn) + cross(axis, local) * sin(turn) + axis * dot(axis, local) * (1. - cos(turn));
+          vec3 transformed = travel(aOrigin, aVelocity, max(age, 0.), seed, MOTION[int(aKind.x + .5)]) + local;`);
+    };
+    this.debris = new GPUParticleSystem(64, g => new THREE.Mesh(g, material), { shape: new THREE.TetrahedronGeometry(0.45), random: fx.random, camera: fx.camera.view });
+    scene.add(this.debris.mesh);
+    this.light = new THREE.PointLight(0xffb060, 0, 85, 1.6); // selalu ada, sehingga shader tidak dikompilasi ulang saat ledakan
+    this.light.layers.enable(REFLECTED);
+    scene.add(this.light);
+  }
+
+  burst(pos, vel) {
+    const { fx } = this, { random, time, glow, haze } = fx, r = (a, b) => a + random() * (b - a);
+    const layer = (system, kind, count, speed, lift, inherit, life, size, intensity, delay) => {
+      for (let n = fx.count(count, pos); n > 0; n--) {
+        const a = random() * TAU, y = r(-0.45, 1), h = Math.sqrt(1 - y * y), v = r(...speed);
+        system.spawn(kind, time, pos, vel.x * inherit + Math.cos(a) * h * v, y * v + lift, vel.z * inherit + Math.sin(a) * h * v, r(...life), r(...size), intensity, time + r(0, delay));
+      }
+    };
+    glow.spawn('flash', time, pos, vel.x * 0.6, 0, vel.z * 0.6, 0.17, 4);
+    layer(glow, 'fire', 24, [2, 15], 1, 0.7, [0.45, 1], [1.5, 3], 1, 0.08);
+    layer(glow, 'spark', 54, [12, 44], 5, 0.7, [0.45, 1.4], [0.1, 0.24], 1, 0.03);
+    layer(this.debris, 'debris', 11, [7, 20], 8, 0.75, [1.6, 2.2], [0.5, 1.6], 1, 0);
+    layer(haze, 'smoke', 16, [1.5, 9], 2.5, 0.45, [2.2, 4], [1.8, 3.2], 0.9, 0.22);
+    this.light.position.copy(pos).y += 2;
+    this.light.intensity = 900;
+    fx.camera.shake(0.55);
+  }
+
+  /** Api dan asap yang keluar dari bangkai saat jatuh. */
+  burn(e, dt) {
+    const { fx } = this, { random, time } = fx, p = e.position, { x, z } = e.velocity;
+    for (let n = fx.meter(e, 'burnDebt', dt * 46); n > 0; n--) {
+      fx.haze.spawn('smoke', time, p, x * 0.4 + random() * 3 - 1.5, 1 + random() * 2, z * 0.4 + random() * 3 - 1.5, 1.1 + random() * 1.3, 0.9 + random(), 0.8);
+      if (random() < 0.7) fx.glow.spawn('fire', time, p, x * 0.75, 1, z * 0.75, 0.25 + random() * 0.3, 0.8 + random() * 1.1);
+    }
+  }
+
+  update(dt) { this.light.intensity = damp(this.light.intensity, 0, 9, dt); }
+}
+
+/* ============================================================================
+   21. MISSILE TRAIL SYSTEM: asap yang lahir tiap jarak tetap di sepanjang lintasan.
+============================================================================ */
+class MissileTrailSystem {
+  static SPACING = 1.15; // meter; selalu lebih kecil dari diameter asap, jadi jejak menyambung pada fps berapa pun
+
+  constructor(fx) { this.fx = fx; this.point = new THREE.Vector3(); }
+
+  /** Isi ruas dari posisi frame lalu ke posisi sekarang. Setelah rudal kena, pemanggilan berhenti dan asap lama habis sendiri. */
+  extend(missile, dt) {
+    const { fx, point } = this, { random, time } = fx, { from } = missile, to = missile.mesh.position, length = from.distanceTo(to);
+    if (length < 1e-4) return;
+    const step = MissileTrailSystem.SPACING / Math.max(fx.density, 0.6), dx = (to.x - from.x) / length, dz = (to.z - from.z) / length;
+    for (; missile.next < length; missile.next += step) {
+      const k = missile.next / length, at = time - dt * (1 - k);
+      point.lerpVectors(from, to, k);
+      point.x -= dx * 1.8; point.z -= dz * 1.8; // keluar dari ekor rudal
+      fx.haze.spawn('trail', time, point, dx * 14 + random() - 0.5, random() - 0.4, dz * 14 + random() - 0.5, 1.3 + random() * 0.7, 0.75 + random() * 0.35, 1, at);
+      if (++missile.puffs % 2 === 0) fx.glow.spawn('plume', time, point, dx * 60, 0, dz * 60, 0.13, 0.9, 1, at);
+      if (missile.puffs % 5 === 0) fx.glow.spawn('energy', time, point, dx * 40 + random() * 8 - 4, random() * 6 - 2, dz * 40 + random() * 8 - 4, 0.35, 0.07, 1, at);
+    }
+    missile.next -= length;
+    from.copy(to);
+  }
+}
+
+/* ============================================================================
+   22. AFTERBURNER SYSTEM: lidah api dua mesin, percikan energi, dan uap tipis.
+============================================================================ */
+class AfterburnerSystem {
+  constructor(fx, boat) {
+    this.fx = fx; this.boat = boat;
+    this.power = { value: 1 };
+    this.point = new THREE.Vector3(); this.velocity = new THREE.Vector3();
+    // Dua lembar per mesin: selubung luar dan inti. Shader merentangkannya dari nozel dan memutarnya ke kamera.
+    const corner = [], nozzle = [], index = [];
+    for (const side of [-1, 1]) for (const core of [0, 1]) {
+      const n = corner.length / 3;
+      for (const [u, v] of [[-1, 0], [1, 0], [-1, 1], [1, 1]]) { corner.push(u, v, core); nozzle.push(side * 1.68, 0.74, -5.72); }
+      index.push(n, n + 1, n + 2, n + 1, n + 3, n + 2);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(corner, 3));
+    g.setAttribute('aNozzle', new THREE.Float32BufferAttribute(nozzle, 3));
+    g.setIndex(index);
+    this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({
+      uniforms: { ...fx.lighting.uniforms, uPower: this.power }, transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+      vertexShader: `
+        attribute vec3 aNozzle; uniform float uTime, uPower; varying vec3 vFlame; varying float vDepth;
+        void main() {
+          float core = position.z, beat = 1. + .07 * sin(uTime * 61.) + .05 * sin(uTime * 97. + core * 2.); // kedip sama di kedua mesin
+          float reach = mix(4.1, 2.3, core) * uPower * beat, width = mix(.6, .27, core) * (.8 + .2 * uPower);
+          vec4 a = modelViewMatrix * vec4(aNozzle, 1.), b = modelViewMatrix * vec4(aNozzle - vec3(0., 0., reach), 1.);
+          vec2 along = b.xy / b.z - a.xy / a.z; along = -along / max(length(along), 1e-5);
+          vec4 p = mix(a, b, position.y);
+          p.xy += along * width * (position.y * 1.2 - .45) + vec2(-along.y, along.x) * width * position.x;
+          vFlame = vec3(position.x * sign(aNozzle.x), position.y, core); // noise dicerminkan supaya kedua mesin simetris
+          vDepth = -p.z;
+          gl_Position = projectionMatrix * p;
+        }`,
+      fragmentShader: `
+        ${ParticleLightingSystem.DEPTH}
+        uniform sampler2D tNoise; uniform float uTime, uPower; varying vec3 vFlame; varying float vDepth;
+        void main() {
+          float v = vFlame.y, n = texture2D(tNoise, vec2(vFlame.x * .16 + .3, v * .55 + uTime * 2.3)).b, m = texture2D(tNoise, vec2(vFlame.x * .4, v * 1.1 + uTime * 3.7)).a;
+          float x = abs(vFlame.x + (n - .5) * 1.1 * v), taper = mix(1., .16, smoothstep(.15, 1., v)) * sqrt(smoothstep(-.02, .16, v));
+          float body = smoothstep(1., 0., x / max(taper, .02)) * (1. - smoothstep(.45, 1., v + (m - .5) * .5));
+          float heat = body * (1.12 - v * 1.05);
+          vec3 color = mix(vec3(.01, .05, .42), vec3(.015, .22, 1.), smoothstep(.05, .4, heat)); // biru tua ke biru
+          color = mix(color, vec3(.05, 1., 1.7), smoothstep(.35, .75, heat));                        // cyan terang
+          color = mix(color, vec3(2., 3.6, 4.), smoothstep(.55, 1., heat) * vFlame.z);            // inti putih cyan
+          color *= 1. + vFlame.z * .8 * pow(.5 + .5 * cos(v * 24.), 3.) * (1. - v);                // simpul tekanan di inti
+          gl_FragColor = vec4(color * body * uPower * softDepth(vDepth - .15, .45), 1.);
+        }`,
+    }));
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 2;
+    this.mesh.matrixWorldAutoUpdate = false;
+    this.mesh.matrixWorld = boat.group.matrixWorld; // menempel pada kapal, tetapi digambar di pass partikel agar tepinya lembut di air
+  }
+
+  update(dt) {
+    const { fx, boat, point, velocity } = this, { random, time } = fx, thrust = boat.speed / CONFIG.boatSpeed;
+    this.power.value = clamp(thrust ** 2.2, 0.35, 1.35);
+    boat.engineLight.intensity = 1.1 * this.power.value * (1 + 0.1 * Math.sin(time * 61));
+    boat.group.updateMatrixWorld();
+    velocity.set(0, 0, 1).transformDirection(boat.group.matrixWorld).multiplyScalar(boat.speed);
+    for (let n = fx.meter(this, 'debt', dt * 34 * this.power.value); n > 0; n--) {
+      const out = random() * 5 - 1.5, up = random() * 4 - 1, back = 0.35 + random() * 0.35, size = 0.025 + random() * 0.04, smoke = random() < 0.4;
+      for (const side of [-1, 1]) { // pasangan bercermin
+        point.set(side * 1.68, 0.74, -6.2).applyMatrix4(boat.group.matrixWorld);
+        const vx = velocity.x * back + velocity.z / boat.speed * out * side, vz = velocity.z * back - velocity.x / boat.speed * out * side;
+        fx.glow.spawn('energy', time, point, vx, up, vz, 0.25 + size * 5, size, this.power.value);
+        if (smoke) fx.haze.spawn('exhaust', time, point, velocity.x * 0.55, 0.8, velocity.z * 0.55, 0.9, 0.5);
+      }
+    }
+  }
+}
+
+/* ============================================================================
+   23. WATER IMPACT SYSTEM: cipratan, tetesan, dan buih yang digambar shader air.
+============================================================================ */
+class WaterImpactSystem {
+  constructor(fx, impacts) { this.fx = fx; this.impacts = impacts; this.count = 0; }
+
+  clear() { for (const i of this.impacts) i.set(0, 0, -100, 0); this.count = 0; }
+
+  impact(pos, vel, strength = 1) {
+    const { fx } = this, { random, time, haze } = fx, r = (a, b) => a + random() * (b - a), p = fx.v.copy(pos).setY(0.2);
+    const ring = (kind, count, out, up, life, size, inherit) => {
+      for (let n = fx.count(count, pos); n > 0; n--) {
+        const a = random() * TAU, v = r(...out) * strength;
+        haze.spawn(kind, time, p, vel.x * inherit + Math.cos(a) * v, r(...up) * strength, vel.z * inherit + Math.sin(a) * v, r(...life), r(...size), 1, time + random() * 0.06);
+      }
+    };
+    ring('splash', 34, [4, 10], [7, 14], [0.7, 1.25], [0.5, 1.1], 0.35);  // mahkota
+    ring('splash', 16, [0, 2.5], [9, 19], [0.9, 1.5], [0.6, 1.2], 0.35);   // kolom tengah
+    ring('droplet', 90, [4, 17], [7, 21], [0.9, 2], [0.08, 0.24], 0.4);
+    ring('mist', 9, [2, 6], [1, 3], [1.4, 2.6], [1.6, 2.6], 0.3);
+    this.impacts[this.count++ % this.impacts.length].set(p.x, mod(p.z, CONFIG.period), time, strength);
+  }
+
+  /** Percikan lambung kiri-kanan dan semburan di belakang mesin. */
+  hull(dt, boat) {
+    const { fx } = this, { random, path, time, haze, v } = fx, r = (a, b) => a + random() * (b - a), p = path.sample(boat.z), fz = p.cos, dx = p.slope * p.cos;
+    for (let n = fx.meter(this, 'sprayDebt', dt * boat.speed * 1.9 * fx.density); n > 0; n--) {
+      const side = random() < 0.5 ? -1 : 1, along = random() * boat.speed * dt, lean = 1 + clamp(-side * boat.bank * 2, -0.6, 1.3), stern = random() < 0.45, drop = random() < 0.55;
+      const out = side * (stern ? r(0, 3) : r(3, 8) * lean), carry = boat.speed * r(0.55, 0.8), up = stern ? r(3, 7) : r(2, 5.5) * lean;
+      path.place(path.advance(boat.z, (stern ? -5.6 : r(-1, 2)) - along), boat.lat + side * (stern ? r(0.6, 2) : 1.35), 0.2, v);
+      haze.spawn(drop ? 'droplet' : 'spray', time, v, dx * carry + fz * out, up * (drop ? 1.4 : 1), fz * carry - dx * out, r(0.35, 0.7), drop ? r(0.04, 0.1) : r(0.15, 0.4));
+    }
+  }
+
+  /** Kabut air di bawah hovercraft. */
+  skirt(e, dt) {
+    const { fx } = this, { random, time } = fx;
+    for (let n = fx.meter(e, 'mistDebt', dt * 26 * fx.density); n > 0; n--) {
+      fx.path.place(e.z - 3, e.lat + random() * 4 - 2, 0.3, fx.v);
+      fx.haze.spawn('mist', time, fx.v, e.velocity.x * 0.6 + random() * 6 - 3, 1 + random() * 3, e.velocity.z * 0.6, 0.8, 0.8);
+    }
+  }
+}
+
+/* ============================================================================
+   24. EFFECTS MANAGER: menghubungkan kejadian tempur dengan semua sistem efek.
+============================================================================ */
+class EffectsManager {
+  constructor({ scene, path, camera, materials, lighting, post, renderer, boat, water }) {
+    this.path = path; this.camera = camera;
+    this.time = 0; this.density = 1; // density diturunkan otomatis pada perangkat lambat
+    this.v = new THREE.Vector3();
+    this.reseed();
+    this.lighting = new ParticleLightingSystem(renderer, post, materials.smokeMap);
+    this.lighting.sync(lighting);
+    const material = GPUParticleSystem.material(this.lighting), random = () => this.seeded(), points = g => new THREE.Points(g, material);
+    this.random = random;
+    this.haze = new GPUParticleSystem(3072, points, { random, camera: camera.view }); // asap dan air
+    this.glow = new GPUParticleSystem(1536, points, { random, camera: camera.view }); // api dan cahaya, digambar di atas asap
+    this.glow.mesh.renderOrder = 1;
+    this.overlay = new THREE.Scene().add(this.haze.mesh, this.glow.mesh);
+    post.overlay = this.overlay;
+    this.explosions = new ExplosionSystem(this, scene, materials.debris);
+    this.trails = new MissileTrailSystem(this);
+    this.afterburner = new AfterburnerSystem(this, boat);
+    this.overlay.add(this.afterburner.mesh);
+    this.water = new WaterImpactSystem(this, water.uniforms.uImpact.value);
+    this.systems = [this.haze, this.glow, this.explosions.debris];
+    this.buildMissiles(scene);
+  }
+
+  reseed() { this.seeded = seededRandom(CONFIG.seed + 7); }
+
+  reset() {
+    this.reseed();
+    for (const s of this.systems) s.clear();
+    for (const m of this.missiles) { m.life = 0; m.mesh.visible = false; }
+    this.water.clear();
+    this.explosions.light.intensity = this.muzzleLight.intensity = 0;
+  }
+
+  /** Jumlah partikel menurut performa perangkat dan jarak dari kamera. */
+  count(base, pos) { return Math.ceil(base * this.density * (pos.distanceTo(this.camera.view.position) > 150 ? 0.6 : 1)); }
+
+  /** Ubah laju (partikel per detik x dt) menjadi jumlah bulat; sisanya disimpan untuk frame berikutnya. */
+  meter(owner, key, amount) {
+    const total = (owner[key] || 0) + amount, whole = Math.floor(total);
+    owner[key] = total - whole;
+    return whole;
+  }
+
+  /** Saat dunia kembali ke awal periode. Partikel tidak disentuh: shader memilih salinan periodik terdekat. */
+  shift(dz) {
+    for (const m of this.missiles) { m.z += dz; m.from.z += dz; }
+    this.explosions.light.position.z += dz; this.muzzleLight.position.z += dz;
+  }
+
+  buildMissiles(scene) {
+    const capsule = (r, l) => new THREE.CapsuleGeometry(r, l, 3, 8).rotateX(Math.PI / 2), core = capsule(0.12, 2.6), halo = capsule(0.3, 2.8);
+    const white = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xcafcff).multiplyScalar(6), fog: false }), cyan = additive(0x10c8e0, 0.75, 3);
+    this.missiles = Array.from({ length: 12 }, () => {
+      const mesh = new THREE.Mesh(core, white).add(new THREE.Mesh(halo, cyan));
+      mesh.visible = false;
+      scene.add(mesh);
+      return { mesh, from: new THREE.Vector3(), life: 0, next: 0, puffs: 0, z: 0, lat: 0, y: 0, target: null };
+    });
+    this.muzzleLight = new THREE.PointLight(COLOR.engine, 0, 22, 1.6);
+    this.muzzleLight.layers.enable(REFLECTED);
+    scene.add(this.muzzleLight);
+  }
+
+  fire(boat, target) {
+    const { random, time, glow, v } = this;
+    for (const side of [-1, 1]) {
+      const m = this.missiles.find(m => m.life <= 0);
+      if (!m) return;
+      Object.assign(m, boat.muzzle(side), { target, life: 1.8, next: 0, puffs: 0 });
+      this.path.place(m.z, m.lat, m.y, m.from);
+      v.copy(m.from);
+      const h = this.path.heading(m.z), vx = Math.sin(h) * boat.speed, vz = Math.cos(h) * boat.speed;
+      glow.spawn('plume', time, v, vx, 0, vz, 0.12, 2.6);
+      for (let i = 0; i < 8; i++) glow.spawn('energy', time, v, vx * 1.3 + random() * 12 - 6, random() * 8 - 3, vz * 1.3 + random() * 12 - 6, 0.25, 0.08);
+    }
+    this.muzzleLight.position.copy(boat.position).y += 1.5;
+    this.muzzleLight.intensity = 90;
+  }
+
+  update(dt, boat, enemies) {
+    const { path, lighting } = this, h = path.heading(boat.z);
+    this.water.hull(dt, boat);
+    this.afterburner.update(dt);
+    for (const m of this.missiles) {
+      m.mesh.visible = m.life > 0;
+      if (m.life <= 0) continue;
+      m.life -= dt;
+      const nextZ = path.advance(m.z, (boat.speed + 130) * dt);
+      if (m.target?.alive) { // memandu diri di koordinat sungai, jadi ikut berbelok dan tidak menembus tebing
+        const k = clamp((nextZ - m.z) / Math.max(m.target.z - m.z, 0.01), 0, 1);
+        m.lat = lerp(m.lat, m.target.lat, k); m.y = lerp(m.y, m.target.y, k);
+      } else m.target = null;
+      const hit = enemies.collide(m, nextZ);
+      m.z = nextZ;
+      path.place(m.z, m.lat, m.y, m.mesh.position);
+      m.mesh.rotation.y = path.heading(m.z);
+      this.trails.extend(m, dt);
+      if (hit) { m.life = 0; m.mesh.visible = false; enemies.destroy(hit, this); }
+    }
+    this.explosions.update(dt);
+    this.muzzleLight.intensity = damp(this.muzzleLight.intensity, 0, 16, dt);
+    lighting.uniforms.uTime.value = this.time;
+    lighting.uniforms.uCameraVelocity.value.set(Math.sin(h) * boat.speed, 0, Math.cos(h) * boat.speed);
+    for (const s of this.systems) s.flush(this.time);
+  }
+}
+
+/* ============================================================================
+   25. HUD: informasi dan tombol.
+============================================================================ */
+class HUD {
+  constructor(stage, { onPause, onRestart }) {
+    const $ = q => stage.querySelector(q);
+    this.stage = stage;
+    this.fields = { status: $('#status'), speed: $('#speed .value'), distance: $('#distance .value'), target: $('#target .value'), weapon: $('#weapon .value') };
+    this.shown = {};
+    this.lock = $('#lock'); this.weaponBox = $('#weapon'); this.pauseButton = $('#pause');
+    this.v = new THREE.Vector3();
+    this.pauseButton.addEventListener('click', onPause);
+    $('#restart').addEventListener('click', onRestart);
+    addEventListener('keydown', e => {
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === 'Escape' || e.key.toLowerCase() === 'p') onPause();
+      if (e.key.toLowerCase() === 'r') onRestart();
+    });
+  }
+
+  set(name, value) { if (this.shown[name] !== value) this.fields[name].textContent = this.shown[name] = value; }
+
+  showPaused(paused) {
+    this.pauseButton.setAttribute('aria-label', paused ? 'Lanjutkan' : 'Jeda');
+    this.pauseButton.querySelector('path').setAttribute('d', paused ? 'M6 3l10 7-10 7z' : 'M6 3v14M14 3v14');
+    message.innerHTML = paused ? 'Jeda<small>P untuk lanjut, R untuk mulai ulang</small>' : '';
+    if (paused) this.set('status', 'Dijeda');
+  }
+
+  update({ boat, enemies, target, charge, camera }) {
+    this.set('status', `${target ? 'Bertempur' : 'Menjelajah'}, ${enemies.destroyed} target hancur`);
+    this.set('speed', String(Math.round(boat.speed * 4.6)));
+    this.set('distance', (boat.distance / 1000).toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+    this.set('target', target ? `${target.stats.name} ${Math.round(target.position.distanceTo(boat.position))} m` : 'Mencari');
+    this.set('weapon', charge < 1 ? `Mengisi ${Math.floor(charge * 100)}%` : 'Siap');
+    this.weaponBox.style.setProperty('--charge', `${Math.min(1, charge) * 100}%`);
+    this.lock.style.visibility = target ? 'visible' : 'hidden';
+    if (target) {
+      const W = this.stage.clientWidth, H = this.stage.clientHeight, distance = target.position.distanceTo(camera.view.position);
+      this.v.copy(target.position).project(camera.view);
+      this.lock.style.transform = `translate(${(this.v.x + 1) / 2 * W}px, ${(1 - this.v.y) / 2 * H}px)`;
+      this.lock.style.setProperty('--r', `${clamp(H * 9 / distance, 30, 170).toFixed(1)}px`);
+    }
+  }
+}
+
+/* ============================================================================
+   26. GAME: inisialisasi, loop, dan penghubung antar sistem.
+============================================================================ */
+class Game {
+  constructor(stage) {
+    this.stage = stage;
+    const renderer = this.renderer = new THREE.WebGLRenderer({ powerPreference: 'high-performance' }); // antialias ada di render target HDR
+    renderer.shadowMap.enabled = true;
+    this.post = new PostProcessing(renderer);
+    stage.prepend(renderer.domElement);
+    this.scene = new THREE.Scene();
+    this.noise = new NoiseGenerator(CONFIG.seed, CONFIG.period);
+    this.path = new RiverPath(this.noise, CONFIG.period);
+    this.time = 0; this.quality = 1; this.slowness = 1 / 60; this.paused = false;
+  }
+
+  async load(onProgress) {
+    const { scene, path, renderer, stage } = this;
+    onProgress('Membuat tekstur', 0);
+    await breathe();
+    const textures = new TextureGenerator(CONFIG.seed, Math.min(4, renderer.capabilities.getMaxAnisotropy()));
+    this.materials = new MaterialLibrary(textures);
+    this.lighting = new LightingSystem(scene, renderer, path);
+    this.world = new WorldManager(scene, this.noise, path, this.materials);
+    onProgress('Menghitung bayangan pegunungan', 0);
+    await breathe();
+    this.lighting.bakeTerrainShadow(this.world.terrain.heightGrid());
+    this.world.chunks.push(this.world.buildChunk(0)); // satu chunk cukup untuk mengenal semua jenis material
+    this.boat = new Speedboat(scene, path, this.materials);
+    this.camera = new CameraController(path);
+    this.enemies = new EnemySystem(scene, path, this.materials);
+    this.effects = new EffectsManager({ scene, path, camera: this.camera, materials: this.materials, lighting: this.lighting, post: this.post, renderer, boat: this.boat, water: this.world.water });
+    this.materials.setReflection(this.lighting.cubeTarget.texture);
+    this.world.water.material.envMap = this.lighting.cubeTarget.texture;
+    // Shader dikompilasi paralel oleh driver sementara CPU membangun terrain.
+    const compiled = this.compileShaders();
+    await this.world.load(done => onProgress('Membentuk sungai dan pegunungan', done));
+    onProgress('Menyiapkan material', 1);
+    await compiled;
+    this.hud = new HUD(stage, { onPause: () => this.setPaused(!this.paused), onRestart: () => this.restart() });
+    this.restart();
+    this.step(1 / 60);
+    this.lighting.captureAll(this.boat);
+    new ResizeObserver(() => this.resize()).observe(stage);
+    this.resize();
+  }
+
+  compileShaders() {
+    this.renderer.setRenderTarget(this.post.target); // layar dan pantulan sama-sama keluaran HDR linear, jadi cukup satu varian
+    const compiled = Promise.all([this.scene, this.effects.overlay].map(s => this.renderer.compileAsync(s, this.camera.view)));
+    this.renderer.setRenderTarget(null);
+    return compiled;
+  }
+
+  /** Contoh dari console: game.setSun({ elevation: 4 }) */
+  setSun(sun = {}, atmosphere = {}) {
+    this.lighting.setSun(Object.assign(CONFIG.sun, sun), Object.assign(CONFIG.atmosphere, atmosphere));
+    this.effects.lighting.sync(this.lighting);
+    this.lighting.captureAll(this.boat);
+  }
+
+  restart() {
+    for (const system of [this.boat, this.camera, this.enemies, this.effects]) system.reset();
+    this.target = null; this.charge = 0;
+    this.setPaused(false);
+  }
+
+  setPaused(paused) { this.paused = paused; this.hud.showPaused(paused); }
+
+  resize() {
+    const w = this.stage.clientWidth, h = this.stage.clientHeight;
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2) * this.quality);
+    this.renderer.setSize(w, h, false);
+    this.post.setSize(this.renderer.domElement.width, this.renderer.domElement.height);
+    this.camera.view.aspect = w / h;
+    this.camera.view.updateProjectionMatrix();
+this.effects.lighting.resize(this.post.target.width, this.post.target.height, this.camera.view);
+    this.post.render(this.scene, this.camera.view);
+  }
+
+  /** Langkah pertama diambil bila tidak mencapai sekitar 54 fps, berikutnya hanya bila di bawah 42 fps:
+      resolusi dan jumlah partikel turun bertahap, lalu kepadatan pohon dan laju pantulan. */
+  adaptQuality(dt) {
+    this.slowness = lerp(this.slowness, dt, 0.02);
+    if (this.slowness < (this.quality === 1 ? 0.0185 : 0.024) || this.quality <= 0.5) return;
+    this.quality *= 0.85;
+    this.slowness = 1 / 60;
+    this.effects.density = this.quality;
+    if (this.quality < 0.8) { this.world.vegetation.densityScale = 0.6; this.lighting.interval = 6; }
+    if (this.quality < 0.6) this.lighting.interval = 0;
+    this.resize();
+  }
+
+  step(dt) {
+    this.time += dt;
+    this.effects.time = this.time;
+    this.boat.update(dt, this.time, this.target);
+    this.enemies.update(dt, this.time, this.boat, this.effects);
+    // Kembali ke awal periode. Dunia di sana identik, jadi gambar tidak berubah dan koordinat tetap kecil.
+    if (this.boat.z >= CONFIG.period) {
+      this.boat.z -= CONFIG.period;
+      this.boat.position.z -= CONFIG.period; this.boat.group.position.z -= CONFIG.period;
+      for (const e of this.enemies.enemies) { e.z -= CONFIG.period; e.position.z -= CONFIG.period; e.group.position.z -= CONFIG.period; }
+      this.effects.shift(-CONFIG.period);
+    }
+    this.target = this.enemies.nearest(this.boat);
+    this.charge = Math.min(1, this.charge + dt / CONFIG.reload);
+    if (this.target && this.charge >= 1) { this.effects.fire(this.boat, this.target); this.charge = 0; }
+    this.camera.update(dt, this.time, this.boat);
+    this.effects.update(dt, this.boat, this.enemies);
+    if (this.target && !this.target.alive) this.target = null;
+    this.world.update(this.time, this.boat, this.camera.view);
+    this.lighting.update(this.boat, this.camera.view);
+    this.hud.update(this);
+  }
+
+  render() {
+    this.lighting.updateReflection(this.boat);
+    this.post.render(this.scene, this.camera.view);
+  }
+
+  start() {
+    let last = performance.now();
+    this.renderer.setAnimationLoop(now => {
+      const elapsed = (now - last) / 1000, dt = clamp(elapsed, 0, 0.05); // tab yang lama tersembunyi tidak membuat lompatan
+      last = now;
+      if (this.paused) return;
+      this.step(dt);
+      this.render();
+      if (elapsed < 0.25) this.adaptQuality(elapsed);
+    });
+  }
+
+  /** Buka index.html#test; hasilnya muncul di console. */
+  selfTest() {
+    const check = (ok, name) => console[ok ? 'log' : 'error'](`${ok ? 'LULUS' : 'GAGAL'}: ${name}`), L = CONFIG.period, { terrain, chunks, vegetation, snow } = this.world;
+    const { image } = AtmosphericScattering.UNIFORMS.tSkyRayleigh.value, W = image.width, texel = (map, x, y) => [0, 1, 2].map(c => THREE.DataUtils.fromHalfFloat(map.value.image.data[(y * W + x) * 4 + c]));
+    const zenith = texel(AtmosphericScattering.UNIFORMS.tSkyRayleigh, W - 1, image.height - 1), halo = texel(AtmosphericScattering.UNIFORMS.tSkyMie, 0, 25), { sunColor, skyTime } = this.lighting.atmosphere;
+    check(zenith[2] > zenith[0] * 1.3, `Rayleigh: zenit kebiruan (biru/merah ${(zenith[2] / zenith[0]).toFixed(1)})`);
+    check(halo[0] > halo[2] * 1.5 && sunColor.r > sunColor.b * 2, `Mie dan cahaya matahari keemasan (merah/biru ${(halo[0] / halo[2]).toFixed(1)} dan ${(sunColor.r / sunColor.b).toFixed(1)}), langit dihitung ${skyTime.toFixed(0)} ms`);
+    check(this.post.type === THREE.HalfFloatType && this.renderer.toneMapping === THREE.ACESFilmicToneMapping, 'render target HDR dan ACES aktif');
+    let value = 0, slope = 0;
+    for (let x = -600; x <= 600; x += 7) {
+      const h = z => terrain.height(x, z);
+      value = Math.max(value, Math.abs(h(0) - h(L)), Math.abs(snow.line(x, 0) - snow.line(x, L)));
+      slope = Math.max(slope, Math.abs((h(0.01) - h(0)) - (h(L) - h(L - 0.01))) / 0.01);
+    }
+    check(value < 1e-6, `tinggi terrain dan garis salju sama di batas dunia (selisih ${value.toExponential(1)})`);
+    check(slope < 0.05, `kemiringan terrain sama di batas dunia (selisih ${slope.toExponential(1)})`);
+    const width = terrain.offsets.length, rows = CONFIG.terrain.rows;
+    let gap = 0, snowy = 0, points = 0;
+    chunks.forEach((c, i) => {
+      const a = c.ground.geometry.attributes, b = chunks[(i + 1) % chunks.length].ground.geometry.attributes;
+      for (let k = 0; k < width; k++) for (const [name, axes] of [['position', [0, 1]], ['normal', [0, 1, 2]], ['aGround', [0, 1, 2]]])
+        for (const axis of axes) gap = Math.max(gap, Math.abs(a[name].getComponent((rows + 1) * width + k, axis) - b[name].getComponent(width + k, axis)));
+      for (let k = 0; k < a.aGround.count; k++) { points++; if (a.aGround.getZ(k) > 0 && a.normal.getY(k) > 0.62) snowy++; }
+    });
+    check(gap < 1e-3, `posisi, normal, dan zona menyambung di semua batas chunk (selisih ${gap.toExponential(1)})`);
+    check(snowy > 0 && snowy < points * 0.5, `salju menutupi ${(snowy / points * 100).toFixed(0)}% titik terrain`);
+    let misplaced = 0;
+    const v = {};
+    for (const c of chunks) for (const t of c.trees) for (let k = 0, m = t.near.instanceMatrix.array; k < t.count * 16; k += 16) {
+      terrain.valley(m[k + 12], m[k + 14], v);
+      if (v.edge < v.beach || m[k + 13] > snow.line(m[k + 12], m[k + 14]) - 20) misplaced++;
+    }
+    check(vegetation.total > 50000 && misplaced === 0, `${vegetation.total} pohon, ${misplaced} di sungai, pantai, atau salju`);
+    const pool = new ParticlePool(2);
+    check(pool.take(0, 1) === 0 && pool.take(0, 5) === 1 && pool.take(0, 1) === -1, 'pool penuh menolak partikel baru, tidak menimpa yang hidup');
+    pool.settle(2);
+    check(pool.take(2, 3) === 0 && pool.active === 2, 'slot yang sudah mati dipakai ulang');
+    const { effects } = this, arrays = effects.systems.map(s => s.data), idle = effects.haze.uploads;
+    effects.reset();
+    effects.haze.flush(this.time);
+    check(effects.haze.uploads === idle && !effects.haze.mesh.visible, 'tanpa kejadian spawn: buffer tidak dikirim, tidak ada yang digambar');
+    let peak = [0, 0, 0], overlap = 0;
+    const count = () => { let n = 0; this.scene.traverse(() => n++); return n; }, objects = count();
+    let clear = true, jump = 0;
+    const camera = this.camera.view.position, before = camera.clone();
+    for (let i = 0; i < 60 * 110; i++) {
+      this.step(1 / 60);
+      before.z -= before.z - camera.z > L / 2 ? L : 0;
+      if (i > 60) jump = Math.max(jump, before.distanceTo(camera));
+      before.copy(camera);
+      for (const e of this.enemies.enemies) if (e.wreck && e.y > -4 && Math.abs(e.z - this.boat.z) < 9 && Math.abs(e.lat - this.boat.lat) < 6) overlap++;
+      peak = peak.map((n, k) => Math.max(n, effects.systems[k].pool.active));
+      clear &&= Math.abs(this.boat.lat) + 2.5 < this.path.halfWidth(this.boat.z);
+    }
+    check(this.boat.distance > L * 1.1, `melewati batas dunia (${this.boat.distance.toFixed(0)} m)`);
+    check(jump < 2.5, `kamera tidak melompat (maks ${jump.toFixed(2)} per frame)`);
+    check(clear, 'kapal selalu di dalam sungai');
+    check(this.enemies.destroyed > 15, `${this.enemies.destroyed} musuh dihancurkan`);
+    const { impacts } = effects.water, dropped = effects.systems.reduce((n, s) => n + s.pool.dropped, 0), spawned = effects.systems.reduce((n, s) => n + s.spawned, 0);
+    check(overlap === 0, `bangkai tidak pernah menembus kapal (${overlap} frame)`);
+    check(effects.water.count >= this.enemies.destroyed - this.enemies.enemies.length && impacts.length === 6, `${effects.water.count} bangkai membentur air`);
+    check(dropped < spawned * 0.01, `${spawned} partikel lahir, ${dropped} dilewati, rentang aktif puncak ${peak.join(' / ')}`);
+    check(effects.systems.every((s, k) => s.data === arrays[k] && s.buffer.array === arrays[k]), 'buffer partikel tidak pernah dialokasikan ulang');
+    check(count() === objects, 'jumlah objek scene tidak bertambah');
+  }
+}
+
+await breathe();
+try {
+  const game = new Game(document.getElementById('stage'));
+  await game.load((label, done) => { message.innerHTML = `${label}<small>${Math.round(done * 100)}%</small>`; });
+  window.game = game; // untuk dicoba dari console
+  if (location.hash === '#test') game.selfTest();
+  game.start();
+} catch (error) {
+  console.error(error);
+  fail('Game gagal dimuat', 'Browser ini mungkin tidak mendukung WebGL 2. Coba aktifkan akselerasi hardware.');
+}
+</script>
+</body>
+</html>

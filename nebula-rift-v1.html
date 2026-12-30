@@ -1,0 +1,1370 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>NEBULA RIFT: Futuristic Speedboat Adventure</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; overflow: hidden; background: #10171b; }
+  body { display: grid; place-items: center; }
+
+  /* Panggung selalu 9:16; semua ukuran HUD memakai cqw sehingga ikut mengecil dan membesar. */
+  #stage {
+    position: relative; overflow: hidden; container-type: size;
+    width: min(100vw, 100dvh * 9 / 16); aspect-ratio: 9 / 16;
+    color: #eefafb; font-family: Bahnschrift, "DIN Alternate", "Roboto Condensed", "Arial Narrow", sans-serif;
+    font-variant-numeric: tabular-nums;
+  }
+  #stage canvas { display: block; width: 100%; height: 100%; }
+  #hud { position: absolute; inset: 0; pointer-events: none; text-shadow: 0 1px 5px #081418c0; }
+  #hud::before, #hud::after { content: ""; position: absolute; inset-inline: 0; height: 22%; }
+  #hud::before { top: 0; background: linear-gradient(#0c181d70, transparent); }
+  #hud::after { bottom: 0; background: linear-gradient(transparent, #0c181da8); }
+  #hud > * { position: absolute; z-index: 1; }
+
+  h1 { left: 5cqw; top: 4.6cqw; font-size: 6.2cqw; line-height: 1; font-weight: 600; }
+  #status { left: 5cqw; top: 12cqw; font-size: max(12px, 3.3cqw); color: #a5f0ee; }
+  #controls { right: 4cqw; top: 4cqw; display: flex; gap: 2cqw; pointer-events: auto; }
+  button {
+    width: max(44px, 10cqw); aspect-ratio: 1; padding: 0; cursor: pointer; display: grid; place-items: center;
+    color: #eefafb; background: #0c181d80; border: 1px solid #a5f0ee50;
+    clip-path: polygon(24% 0, 100% 0, 100% 76%, 76% 100%, 0 100%, 0 24%);
+  }
+  button:hover { background: #0c181dd0; }
+  button:focus-visible { background: #a5f0ee; color: #0c181d; outline: none; }
+  button svg { width: 44%; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: square; }
+
+  .label { display: block; font-size: max(11px, 2.9cqw); color: #c4dadd; }
+  .value { font-size: 5.4cqw; line-height: 1.15; font-weight: 600; }
+  .unit { font-size: max(11px, 3.4cqw); }
+  #speed { left: 5cqw; bottom: 12.5cqw; }
+  #speed .value { font-size: 13cqw; line-height: 0.95; }
+  #distance { right: 5cqw; bottom: 12.5cqw; text-align: right; }
+  #target { left: 5cqw; bottom: 3.6cqw; }
+  #weapon { right: 5cqw; bottom: 3.6cqw; width: 40cqw; text-align: right; }
+  #target .label, #weapon .label { display: inline; }
+  #target .value, #weapon .value { font-size: max(12px, 3.5cqw); }
+  #weapon::after {
+    content: ""; display: block; height: 3px; margin-top: 1cqw;
+    background: linear-gradient(#35e6e6 0 0) right / var(--charge, 0%) 100% no-repeat #eefafb30;
+  }
+  #lock { left: 0; top: 0; visibility: hidden; will-change: transform; }
+  #lock svg { position: absolute; width: var(--r); height: var(--r); left: calc(var(--r) / -2); top: calc(var(--r) / -2); overflow: visible; fill: none; stroke: #ffc37a; stroke-width: 2; }
+  #lock path { vector-effect: non-scaling-stroke; }
+  #message {
+    inset: 0; display: grid; place-content: center; text-align: center; padding: 8cqw; background: #0c181da0;
+    font-size: 8cqw; font-weight: 600;
+  }
+  #message:empty { display: none; }
+  #message small { font-size: max(13px, 3.8cqw); font-weight: 400; margin-top: 2cqw; }
+</style>
+</head>
+<body>
+<main id="stage" aria-label="NEBULA RIFT">
+  <div id="hud">
+    <h1>NEBULA RIFT</h1>
+    <div id="status">Menyiapkan</div>
+    <div id="speed"><span class="label">Kecepatan</span><span class="value">0</span> <span class="unit">km/j</span></div>
+    <div id="distance"><span class="label">Jarak tempuh</span><span class="value">0,00</span> <span class="unit">km</span></div>
+    <div id="target"><span class="label">Target</span> <span class="value">Mencari</span></div>
+    <div id="weapon"><span class="label">Senjata</span> <span class="value">Mengisi</span></div>
+    <div id="lock"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 1l7 7M20 1l-7 7M20 39l7-7M20 39l-7-7M1 20l7-7M1 20l7 7M39 20l-7-7M39 20l-7 7"/></svg></div>
+    <div id="message" role="status">Membangun dunia<small>Sebentar, sungai dan pegunungan sedang dibentuk</small></div>
+    <div id="controls">
+      <button id="restart" type="button" aria-label="Mulai ulang"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16 6.5A7 7 0 1 0 17 11M16.5 2v5h-5"/></svg></button>
+      <button id="pause" type="button" aria-label="Jeda"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 3v14M14 3v14"/></svg></button>
+    </div>
+  </div>
+</main>
+
+<script type="module">
+/* ============================================================================
+   THREE.JS DARI CDN. Module inline + import https berjalan di file:// tanpa server.
+============================================================================ */
+const VERSION = '0.188.0';
+const message = document.getElementById('message');
+const fail = (title, detail) => { message.innerHTML = `${title}<small>${detail}</small>`; };
+const THREE = await import(`https://cdn.jsdelivr.net/npm/three@${VERSION}/build/three.module.min.js`)
+  .catch(() => import(`https://esm.sh/three@${VERSION}`))
+  .catch(error => {
+    fail('Three.js gagal dimuat', 'Periksa koneksi internet, lalu muat ulang halaman ini.');
+    throw error;
+  });
+
+/* ============================================================================
+   KONFIGURASI
+   Dunia memanjang ke +Z dan periodik setiap `period`. Semua fungsi (sungai, noise,
+   terrain, ombak) punya periode yang sama, jadi z dan z + period identik.
+   Posisi di sungai = (z, lat, y); lat positif = +X = sisi kiri layar.
+============================================================================ */
+const CONFIG = {
+  seed: 41,
+  period: 5120,         // panjang dunia sebelum berulang (kelipatan 128 dan chunkLength)
+  chunkLength: 160,
+  chunksAhead: 6,
+  terrain: {
+    rows: 56,           // resolusi searah sungai per chunk
+    columns: 58,        // resolusi ke tiap sisi; rapat di dekat sungai, renggang di kejauhan
+    halfExtent: 680,
+    weights: { large: 1, medium: 1, fine: 1 }, // bobot tiga skala noise
+  },
+  treesPerChunk: 4200,  // x 32 chunk = sekitar 134 ribu pohon
+  boatSpeed: 62,
+  fireRange: 130,
+  reload: 1.15,
+  enemyCount: 3,
+  fogNear: 90, fogFar: 900,
+  sunDirection: new THREE.Vector3(0.62, 0.55, 0.38).normalize(),
+};
+
+const COLOR = {
+  zenith: 0x2c6488, horizon: 0xb9d3d8, sun: 0xfff0d8,
+  deepWater: 0x03505c, water: 0x06a3aa, shallow: 0x58d6c8, foam: 0xf2fdfb,
+  bed: 0x9fb3a4, sand: 0x99917f, gravel: 0x6e7170, cliff: 0x4e545a, charcoal: 0x3a4148, slate: 0x5b6874, moss: 0x66774c, ash: 0x8a959c,
+  silver: 0xa9b4bb, graphite: 0x23292f, cockpit: 0x0a5560, engine: 0x3ff2f2,
+  enemyHull: 0x353a42, enemyTrim: 0x8b4a24, enemyGlow: 0xffa23a,
+};
+
+const { clamp, lerp } = THREE.MathUtils;
+const TAU = Math.PI * 2;
+const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const damp = (from, to, rate, dt) => lerp(from, to, 1 - Math.exp(-rate * dt));
+const mod = (a, n) => ((a % n) + n) % n;
+const rand = (a, b) => a + Math.random() * (b - a);
+const REDUCED_MOTION = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** Acak deterministik: seed sama, hasil sama. */
+function seededRandom(seed) {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/* ---- Pembantu geometri -------------------------------------------------- */
+/** Satu bagian model: geometri + warna + posisi + rotasi. */
+function part(geometry, color, position = [0, 0, 0], rotation = [0, 0, 0]) {
+  const g = geometry.index ? geometry.toNonIndexed() : geometry;
+  g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(...rotation)).setPosition(...position));
+  if (color !== null) {
+    const c = new THREE.Color(color), n = g.attributes.position.count, colors = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) c.toArray(colors, i * 3);
+    g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  }
+  return g;
+}
+
+/** Gabungkan beberapa part menjadi satu geometri (satu draw call). */
+function merge(parts) {
+  const out = new THREE.BufferGeometry();
+  for (const name of ['position', 'normal', 'color']) {
+    const data = new Float32Array(parts.reduce((n, g) => n + g.attributes[name].array.length, 0));
+    let at = 0;
+    for (const g of parts) { data.set(g.attributes[name].array, at); at += g.attributes[name].array.length; }
+    out.setAttribute(name, new THREE.BufferAttribute(data, 3));
+  }
+  return out;
+}
+
+const box = (x, y, z) => new THREE.BoxGeometry(x, y, z);
+const cylinder = (top, bottom, h, n = 16) => new THREE.CylinderGeometry(top, bottom, h, n);
+const glowMaterial = () => new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
+const additive = (color, opacity) => new THREE.MeshBasicMaterial({
+  color, opacity, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false });
+
+/* ============================================================================
+   1. NOISE GENERATOR: gradient noise yang periodik di sumbu Z.
+   Kurva quintic membuat nilai dan turunannya menyambung di setiap sel, dan indeks
+   sel Z di-wrap, sehingga batas pengulangan sama halusnya dengan titik lain.
+============================================================================ */
+class NoiseGenerator {
+  constructor(seed, period) {
+    this.period = period;
+    const random = seededRandom(seed), p = Array.from({ length: 256 }, (_, i) => i);
+    for (let i = 255; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [p[i], p[j]] = [p[j], p[i]]; }
+    this.perm = Uint8Array.from({ length: 512 }, (_, i) => p[i & 255]);
+    this.gx = Float32Array.from({ length: 256 }, (_, i) => Math.cos(i / 256 * TAU));
+    this.gz = Float32Array.from({ length: 256 }, (_, i) => Math.sin(i / 256 * TAU));
+  }
+
+  /** Noise satu lapis, kira-kira -1..1. Panjang gelombang dibulatkan agar pas dengan periode. */
+  sample(x, z, wavelength, layer = 0) {
+    const cells = Math.max(1, Math.round(this.period / wavelength)), f = cells / this.period;
+    x = x * f + layer * 37.7; z *= f;
+    const ix = Math.floor(x), iz = Math.floor(z), fx = x - ix, fz = z - iz, { perm, gx, gz } = this;
+    const z0 = mod(iz, cells), z1 = (z0 + 1) % cells;
+    const dot = (cx, cz, dx, dz) => { const h = perm[perm[(cx + layer * 17) & 255] + (cz & 255)]; return gx[h] * dx + gz[h] * dz; };
+    const u = fx * fx * fx * (fx * (fx * 6 - 15) + 10), v = fz * fz * fz * (fz * (fz * 6 - 15) + 10);
+    return 1.5 * lerp(lerp(dot(ix, z0, fx, fz), dot(ix + 1, z0, fx - 1, fz), u),
+      lerp(dot(ix, z1, fx, fz - 1), dot(ix + 1, z1, fx - 1, fz - 1), u), v);
+  }
+
+  /** Beberapa oktaf dijumlahkan. */
+  fbm(x, z, wavelength, octaves, layer = 0) {
+    let sum = 0, amp = 0.5;
+    for (let o = 0; o < octaves; o++, amp *= 0.5, wavelength *= 0.5) sum += amp * this.sample(x, z, wavelength, layer + o);
+    return sum;
+  }
+
+  /** Punggungan tajam, 0..1. */
+  ridge(x, z, wavelength, octaves, layer = 0) {
+    let sum = 0, amp = 0.6, total = 0;
+    for (let o = 0; o < octaves; o++, amp *= 0.45, wavelength *= 0.5) {
+      sum += amp * (1 - Math.min(1, Math.abs(this.sample(x, z, wavelength, layer + o)) * 1.5)) ** 2;
+      total += amp;
+    }
+    return sum / total;
+  }
+}
+
+/* ============================================================================
+   2. RIVER PATH: garis tengah berbentuk S dari harmonik bulat, jadi pasti menyambung.
+============================================================================ */
+class RiverPath {
+  constructor(noise, period) {
+    this.noise = noise;
+    this.period = period;
+    this.waves = [[80, 6, 0], [24, 11, 1.7], [60, 3, 0.6]].map(([amp, n, phase]) => ({ amp, k: n * TAU / period, phase }));
+  }
+
+  /** Titik tengah sungai: x, kemiringan dx/dz, cos arah, dan kelengkungan (positif = belok ke +X). */
+  sample(z, out = {}) {
+    let x = 0, slope = 0, bend = 0;
+    for (const { amp, k, phase } of this.waves) {
+      const s = Math.sin(z * k + phase), c = Math.cos(z * k + phase);
+      x += amp * s; slope += amp * k * c; bend -= amp * k * k * s;
+    }
+    out.x = x; out.slope = slope;
+    out.cos = 1 / Math.sqrt(1 + slope * slope);
+    out.curve = bend * out.cos ** 3;
+    return out;
+  }
+
+  halfWidth(z) { return 16.5 + 2.6 * this.noise.sample(0, z, 260, 40); }
+  heading(z) { return Math.atan(this.sample(z, this._t ??= {}).slope); }
+  /** Maju sejauh `length` menyusuri sungai; mengembalikan z baru. */
+  advance(z, length) { return z + length * this.sample(z, this._t ??= {}).cos; }
+
+  place(z, lat, y, out) {
+    const p = this.sample(z, this._t ??= {});
+    return out.set(p.x + lat * p.cos, y, z - lat * p.slope * p.cos);
+  }
+}
+
+/* ============================================================================
+   3. TERRAIN GENERATOR: tinggi, warna, dan formasi kolom basal.
+============================================================================ */
+class TerrainGenerator {
+  constructor(noise, path) {
+    this.noise = noise;
+    this.path = path;
+    this.material = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+    this.basalt = new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true });
+    this.hexagon = new THREE.CylinderGeometry(0.96, 1, 1, 6).translate(0, -0.5, 0).rotateY(Math.PI / 6);
+    this.pebble = new THREE.IcosahedronGeometry(1, 0);
+    const { columns, halfExtent } = CONFIG.terrain;
+    this.offsets = Array.from({ length: columns * 2 + 1 }, (_, i) => {
+      const t = i / columns - 1;
+      return Math.sign(t) * halfExtent * (0.14 * Math.abs(t) + 0.86 * Math.abs(t) ** 2.7);
+    });
+    this.tone = Object.fromEntries(['bed', 'sand', 'gravel', 'cliff', 'charcoal', 'slate', 'moss', 'ash'].map(k => [k, new THREE.Color(COLOR[k])]));
+  }
+
+  /** Bentuk lembah di satu titik: jarak ke tepi air dan ukuran pantai serta tebing di sana. */
+  valley(x, z, out = {}) {
+    const river = this.path.sample(z, this._r ??= {}), dx = x - river.x, side = dx < 0 ? 0 : 1;
+    out.half = this.path.halfWidth(z);
+    out.edge = Math.abs(dx) * river.cos - out.half; // negatif = di dalam sungai
+    out.steep = smooth(-0.22, 0.2, this.noise.sample(side * 900, z, 330, 50)); // 0 = lereng landai, 1 = dinding tebing
+    out.beach = 8 + 6 * (1 + this.noise.sample(side * 900, z, 150, 53)) * (1.3 - out.steep * 0.7);
+    out.cliffWidth = lerp(62, 15, out.steep);
+    out.cliffHeight = lerp(11, 31, out.steep) + 11 * this.noise.sample(side * 900, z, 210, 56);
+    return out;
+  }
+
+  height(x, z) {
+    const { noise } = this, { weights } = CONFIG.terrain, v = this.valley(x, z, this._v ??= {}), { edge, beach } = v;
+    if (edge < 0) return -6 * (1 - ((edge + v.half) / v.half) ** 2) + noise.sample(x, z, 14, 30) * 0.25 * weights.fine;
+
+    const shore = smooth(0, beach, edge) * 2.1;
+    const cliff = smooth(beach * 0.8, beach + v.cliffWidth, edge);
+    const far = clamp((edge - beach - v.cliffWidth * 0.75) / 400, 0, 1), rise = far * far * (3 - 2 * far) * 0.55 + far * 0.45;
+
+    // Skala besar: massa gunung. Skala menengah: punggungan dan lembah. Skala halus: bebatuan.
+    const large = smooth(-0.3, 0.42, noise.fbm(x, z, 560, 2, 1)) * weights.large;
+    const medium = noise.ridge(x + noise.sample(x, z, 200, 9) * 30, z, 210, 3, 5) * weights.medium;
+    const fine = noise.fbm(x, z, 26, 2, 12) * weights.fine;
+
+    return shore + cliff * v.cliffHeight
+      + cliff * noise.sample(x, z, 75, 16) * 5 * weights.medium
+      + rise * (24 + large * 165 + medium * (45 + 75 * large))
+      + fine * (0.35 + cliff * 2.4 + rise * 7);
+  }
+
+  color(x, y, z, up, out) {
+    const { tone, noise } = this, v = this.valley(x, z, this._v ??= {});
+    const grain = noise.sample(x, z, 9, 20), patch = noise.sample(x, z, 70, 22);
+    if (v.edge < 1) return out.copy(tone.bed).lerp(tone.sand, smooth(-7, 1, v.edge));
+    out.copy(tone.cliff).lerp(tone.charcoal, smooth(-0.3, 0.4, patch));
+    out.lerp(tone.slate, smooth(60, 190, y + patch * 40) * 0.8).lerp(tone.ash, smooth(150, 260, y + patch * 30) * smooth(0.5, 0.8, up) * 0.7);
+    // Lumut hanya di permukaan landai, memudar di ketinggian.
+    out.lerp(tone.moss, smooth(0.72, 0.9, up) * smooth(150, 50, y + patch * 45) * smooth(-0.65, 0.15, patch) * 0.85);
+    // Pantai: pasir dekat air, kerikil ke arah tebing.
+    const beach = 1 - smooth(v.beach * 0.75, v.beach * 1.35, v.edge + grain * 2);
+    if (beach > 0) out.lerp((this._c ??= new THREE.Color()).copy(tone.sand).lerp(tone.gravel, smooth(-0.4, 0.5, grain + v.edge / v.beach - 0.5)), beach);
+    return out.multiplyScalar(1 + grain * 0.16);
+  }
+
+  /** Permukaan satu chunk. Semua sampel memakai koordinat dunia global. */
+  buildChunk(index) {
+    const { rows } = CONFIG.terrain, width = this.offsets.length, step = CONFIG.chunkLength / rows, z0 = index * CONFIG.chunkLength;
+    // Satu baris tambahan di kedua ujung agar normal di batas chunk sama dengan tetangganya.
+    const total = (rows + 3) * width, position = new Float32Array(total * 3), colors = new Float32Array(total * 3), all = [], inner = [];
+    for (let r = 0; r < rows + 3; r++) {
+      const z = z0 + (r - 1) * step, river = this.path.sample(z);
+      for (let c = 0; c < width; c++) {
+        const i = r * width + c, x = river.x + this.offsets[c];
+        position.set([x, this.height(x, z), z], i * 3);
+        if (r < rows + 2 && c < width - 1) {
+          const quad = (r + c) % 2 ? [i, i + width, i + 1, i + 1, i + width, i + width + 1] : [i, i + width, i + width + 1, i, i + width + 1, i + 1];
+          all.push(...quad);
+          if (r >= 1 && r <= rows) inner.push(...quad);
+        }
+      }
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(position, 3));
+    geometry.setIndex(all);
+    geometry.computeVertexNormals();
+    geometry.setIndex(inner);
+    const normal = geometry.attributes.normal, tint = new THREE.Color();
+    for (let i = 0; i < total; i++)
+      this.color(position[i * 3], position[i * 3 + 1], position[i * 3 + 2], normal.getY(i), tint).toArray(colors, i * 3);
+    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    const mesh = new THREE.Mesh(geometry, this.material);
+    mesh.castShadow = mesh.receiveShadow = true;
+    return mesh;
+  }
+
+  /** Kolom basal segi enam: menempel di dinding tebing, tingginya mengikuti terrain di belakangnya. */
+  buildColumns(index) {
+    const SPACING = 3.2, perChunk = CONFIG.chunkLength / SPACING, items = [], v = {}, river = {}, tint = new THREE.Color();
+    const random = seededRandom(CONFIG.seed * 1000 + index);
+    for (let i = 0; i < perChunk; i++) for (const side of [-1, 1]) for (let row = 0; row < 7; row++) {
+      const chance = random(), shade = random(), z = index * CONFIG.chunkLength + (i + (row % 2) / 2) * SPACING;
+      this.path.sample(z, river);
+      this.valley(river.x + side * 50, z, v);
+      const cluster = v.steep + this.noise.sample(side * 400, z, 48, 60) * 0.5;
+      if (cluster < 0.55 || (row === 0 && chance < 0.35)) continue;
+      const at = edge => river.x + side * (v.half + edge) / river.cos, edge = v.beach * 0.95 + row * 2.75;
+      const top = this.height(at(edge + 5.5), z) + (chance - 0.4) * 3.4 - (row === 0 ? 2 + shade * 5 : 0);
+      const base = this.height(at(edge - 2.5), z) - 2.5;
+      if (top - base < 2.5) continue;
+      items.push({ x: at(edge), y: top, z, yaw: Math.atan(river.slope), size: 1.85 / Math.sqrt(river.cos) * 1.06, tall: top - base,
+        color: tint.setHex(COLOR.cliff).multiplyScalar(0.72 + shade * 0.6).getHex() });
+    }
+    return this.instances(this.hexagon, this.basalt, items);
+  }
+
+  /** Batu-batu lepas di pantai dan air dangkal. */
+  buildRocks(index) {
+    const random = seededRandom(CONFIG.seed * 2000 + index), items = [], v = {}, tint = new THREE.Color();
+    for (let i = 0; i < 260; i++) {
+      const z = (index + random()) * CONFIG.chunkLength, side = random() < 0.5 ? -1 : 1, river = this.path.sample(z);
+      this.valley(river.x + side * 50, z, v);
+      const edge = lerp(-1.5, v.beach + 3, random()), x = river.x + side * (v.half + edge) / river.cos, size = 0.25 + random() ** 4 * 2.2;
+      items.push({ x, y: this.height(x, z) + size * 0.15, z, yaw: random() * TAU, size, tall: size * (0.5 + random() * 0.4),
+        color: tint.setHex(COLOR.gravel).multiplyScalar(0.55 + random() * 0.6).getHex() });
+    }
+    return this.instances(this.pebble, this.basalt, items);
+  }
+
+  instances(geometry, material, items) {
+    const mesh = new THREE.InstancedMesh(geometry, material, Math.max(1, items.length)), o = new THREE.Object3D(), c = new THREE.Color();
+    mesh.count = items.length;
+    items.forEach((t, i) => {
+      o.position.set(t.x, t.y, t.z); o.rotation.y = t.yaw; o.scale.set(t.size, t.tall, t.size);
+      o.updateMatrix();
+      mesh.setMatrixAt(i, o.matrix);
+      mesh.setColorAt(i, c.setHex(t.color));
+    });
+    mesh.castShadow = mesh.receiveShadow = true;
+    return mesh;
+  }
+}
+
+/* ============================================================================
+   4. VEGETATION SYSTEM: pohon per chunk, disaring kemiringan, dua tingkat detail.
+============================================================================ */
+class VegetationSystem {
+  constructor(terrain, noise) {
+    this.terrain = terrain;
+    this.noise = noise;
+    this.total = 0;
+    this.material = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+    const cone = (r, h, n, y, color, turn = 0) => part(new THREE.ConeGeometry(r, h, n, 1, true), color, [0, y, 0], [0, turn, 0]);
+    const trunk = part(new THREE.CylinderGeometry(0.05, 0.07, 0.3, 3, 1, true), 0x4a4038, [0, 0.12, 0]);
+    // Tinggi model = 1. Tiap jenis: versi dekat dan versi jauh yang jauh lebih ringan.
+    this.species = [
+      { near: merge([trunk, cone(0.27, 0.6, 6, 0.48, 0x6b8158), cone(0.19, 0.5, 6, 0.77, 0x7c9164, 0.5)]), far: cone(0.27, 0.85, 3, 0.55, 0x708459), share: 0.5 },
+      { near: merge([trunk, cone(0.17, 0.9, 5, 0.58, 0x5a7355)]), far: cone(0.18, 0.95, 3, 0.55, 0x5a7355), share: 0.3 },
+      { near: merge([trunk, part(new THREE.IcosahedronGeometry(0.33, 0).scale(1, 1.1, 1), 0x8f9a62, [0, 0.6, 0])]), far: part(new THREE.TetrahedronGeometry(0.45), 0x8f9a62, [0, 0.5, 0]), share: 0.2 },
+    ];
+  }
+
+  /** Titik diambil di dalam segitiga terrain, sehingga pohon tepat menapak permukaan. */
+  buildChunk(index, ground) {
+    const random = seededRandom(CONFIG.seed * 3000 + index), { position, normal } = ground.geometry.attributes, tris = ground.geometry.index;
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), o = new THREE.Object3D(), tint = new THREE.Color(), v = {};
+    const buckets = this.species.map(() => ({ matrix: [], color: [] }));
+    const triangles = tris.count / 3, wanted = CONFIG.treesPerChunk;
+    let placed = 0;
+    for (let tries = 0; tries < wanted * 8 && placed < wanted; tries++) {
+      const t = Math.floor(random() * triangles) * 3, i = tris.getX(t), j = tris.getX(t + 1), k = tris.getX(t + 2);
+      let p = random(), q = random();
+      if (p + q > 1) { p = 1 - p; q = 1 - q; }
+      const up = Math.min(normal.getY(i), normal.getY(j), normal.getY(k));
+      if (up < 0.8) continue; // terlalu curam
+      a.fromBufferAttribute(position, i); b.fromBufferAttribute(position, j).sub(a); c.fromBufferAttribute(position, k).sub(a);
+      a.addScaledVector(b, p).addScaledVector(c, q);
+      if (b.cross(c).normalize().y < 0.8) continue;
+      this.terrain.valley(a.x, a.z, v);
+      if (v.edge < v.beach + 3 || a.y > 150) continue; // bukan di sungai, pantai, atau puncak
+      // Hutan bergerombol mengikuti noise, menipis di ketinggian.
+      if (random() > smooth(-0.35, 0.4, this.noise.fbm(a.x, a.z, 95, 2, 70)) * (1.1 - a.y / 170) + 0.04) continue;
+      const pick = random(), s = pick < 0.5 ? 0 : pick < 0.8 ? 1 : 2, tall = lerp(2.2, 6.5, random() ** 1.7) * (s === 2 ? 0.7 : 1);
+      o.position.copy(a); o.position.y -= 0.1;
+      o.rotation.set((random() - 0.5) * 0.14, random() * TAU, (random() - 0.5) * 0.14);
+      o.scale.set(tall * lerp(0.8, 1.25, random()), tall, tall * lerp(0.8, 1.25, random()));
+      o.updateMatrix();
+      buckets[s].matrix.push(...o.matrix.elements);
+      buckets[s].color.push(...tint.setScalar(lerp(0.5, 0.98, random())).toArray());
+      placed++;
+    }
+    this.total += placed;
+    return buckets.map(({ matrix, color }, s) => {
+      const count = matrix.length / 16, near = new THREE.InstancedMesh(this.species[s].near, this.material, count);
+      near.instanceMatrix = new THREE.InstancedBufferAttribute(new Float32Array(matrix), 16);
+      near.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(color), 3);
+      const far = new THREE.InstancedMesh(this.species[s].far, this.material, count);
+      far.instanceMatrix = near.instanceMatrix; far.instanceColor = near.instanceColor; // data instance dipakai bersama
+      near.castShadow = true;
+      near.receiveShadow = true;
+      near.computeBoundingSphere(); far.computeBoundingSphere();
+      return { near, far, count };
+    });
+  }
+
+  /** ahead = jarak dari kamera ke sisi terdekat chunk. Urutan instance acak, jadi memotong `count` menipiskan merata. */
+  updateLod(trees, ahead) {
+    const density = lerp(1, 0.4, smooth(120, 850, ahead));
+    for (const t of trees) {
+      t.near.visible = ahead < 110;
+      t.far.visible = !t.near.visible;
+      t.far.count = Math.ceil(t.count * density);
+    }
+  }
+}
+
+/* ============================================================================
+   5. WORLD MANAGER: langit, cahaya, air, dan daur ulang chunk.
+============================================================================ */
+const WAVES = [ // [amplitudo, jumlah gelombang per periode, arah x, kecepatan]; dipakai shader dan kapal
+  [0.17, 176, 0.09, 1.9], [0.1, 371, -0.21, 2.7],
+];
+const NOISE_GLSL = /* glsl */`
+  float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+  // Value noise; sumbu y berulang setiap n sel.
+  float vnoise(vec2 p, float n) {
+    vec2 i = floor(p), f = fract(p); f *= f * (3. - 2. * f);
+    float a = mod(i.y, n), b = mod(i.y + 1., n);
+    return mix(mix(hash(vec2(i.x, a)), hash(vec2(i.x + 1., a)), f.x), mix(hash(vec2(i.x, b)), hash(vec2(i.x + 1., b)), f.x), f.y);
+  }`;
+
+class WorldManager {
+  constructor(scene, renderer, noise, path) {
+    this.scene = scene;
+    this.path = path;
+    this.count = CONFIG.period / CONFIG.chunkLength;
+    this.terrain = new TerrainGenerator(noise, path);
+    this.vegetation = new VegetationSystem(this.terrain, noise);
+    this.buildSky(renderer);
+    this.buildLights();
+    this.buildWaterMaterial();
+    this.chunks = Array.from({ length: this.count }, (_, i) => this.loadChunk(i));
+  }
+
+  static waterHeight(x, z, time) {
+    return WAVES.reduce((sum, [amp, n, kx, speed]) => sum + amp * Math.sin(z * n * TAU / CONFIG.period + x * kx + time * speed), 0);
+  }
+
+  buildSky(renderer) {
+    this.scene.fog = new THREE.Fog(COLOR.horizon, CONFIG.fogNear, CONFIG.fogFar);
+    const color = c => ({ value: new THREE.Color(c) });
+    this.sky = new THREE.Mesh(new THREE.SphereGeometry(1200, 32, 24), new THREE.ShaderMaterial({
+      side: THREE.BackSide, depthWrite: false,
+      uniforms: { zenith: color(COLOR.zenith), horizon: color(COLOR.horizon), sunColor: color(COLOR.sun), sunDir: { value: CONFIG.sunDirection } },
+      vertexShader: `varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
+      fragmentShader: `
+        uniform vec3 zenith, horizon, sunColor, sunDir; varying vec3 vDir; ${NOISE_GLSL}
+        void main() {
+          vec3 d = normalize(vDir);
+          vec3 c = mix(horizon, zenith, smoothstep(.04, .5, d.y));
+          // Bulan raksasa yang samar di hulu sungai.
+          vec3 moon = normalize(vec3(-.12, .36, 1.));
+          vec2 m = vec2(dot(d, normalize(cross(vec3(0., 1., 0.), moon))), dot(d, normalize(cross(moon, cross(vec3(0., 1., 0.), moon))))) / .15;
+          float r = length(m), disc = smoothstep(1., .985, r) * step(0., dot(d, moon));
+          float lit = smoothstep(-.35, .9, dot(vec3(m, sqrt(max(0., 1. - r * r))), normalize(vec3(.75, .5, .35))));
+          float craters = vnoise(m * 4. + 9., 999.) * .6 + vnoise(m * 9., 999.) * .4;
+          c += disc * lit * (.2 + .34 * craters) * vec3(.9, 1., 1.05);
+          // Pita nebula tipis.
+          vec2 p = d.xz / (abs(d.y) + .25);
+          float band = vnoise(p * vec2(1.3, 2.4) + 20., 999.) * .55 + vnoise(p * vec2(3.1, 5.) + 40., 999.) * .3 + vnoise(p * 9. + 60., 999.) * .15;
+          c = mix(c, vec3(.93, 1.02, 1.03), smoothstep(.5, .85, band) * smoothstep(.04, .3, d.y) * .42 * (1. - disc * .8));
+          float sun = max(dot(d, sunDir), 0.);
+          c += sunColor * (pow(sun, 1200.) * 5. + pow(sun, 18.) * .28);
+          gl_FragColor = vec4(c, 1.);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+    }));
+    this.sky.frustumCulled = false;
+    this.sky.renderOrder = -1;
+    const pmrem = new THREE.PMREMGenerator(renderer); // langit yang sama menjadi pantulan di badan kapal
+    this.scene.environment = pmrem.fromScene(new THREE.Scene().add(this.sky), 0, 1, 2000).texture;
+    pmrem.dispose();
+    this.scene.add(this.sky);
+  }
+
+  buildLights() {
+    this.scene.add(new THREE.AmbientLight(0xa9c4d0, 0.75), new THREE.HemisphereLight(0xd2e8ef, 0x4a5450, 1.1));
+    const sun = this.sun = new THREE.DirectionalLight(COLOR.sun, 3.4);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    Object.assign(sun.shadow.camera, { left: -95, right: 95, top: 95, bottom: -95, near: 1, far: 520 });
+    sun.shadow.bias = -0.0008;
+    sun.shadow.normalBias = 0.35;
+    this.scene.add(sun, sun.target);
+    this.sunRight = new THREE.Vector3(0, 1, 0).cross(CONFIG.sunDirection).normalize();
+    this.sunUp = CONFIG.sunDirection.clone().cross(this.sunRight);
+  }
+
+  buildWaterMaterial() {
+    const color = c => ({ value: new THREE.Color(c) });
+    this.water = {
+      uTime: { value: 0 }, uBoatZ: { value: 0 }, uWake: { value: new Float32Array(16) },
+      uDeep: color(COLOR.deepWater), uWater: color(COLOR.water), uShallow: color(COLOR.shallow), uFoam: color(COLOR.foam),
+      uZenith: color(COLOR.zenith), uHorizon: color(COLOR.horizon), uRock: color(COLOR.charcoal),
+    };
+    const L = CONFIG.period.toFixed(1);
+    const layer = (cells, speed) => `vnoise(p * ${(cells / CONFIG.period).toFixed(8)} + uTime * vec2(${speed}), ${cells}.)`;
+    const material = this.waterMaterial = new THREE.MeshStandardMaterial({ roughness: 0.36, transparent: true, envMapIntensity: 0 });
+    material.onBeforeCompile = shader => {
+      Object.assign(shader.uniforms, this.water);
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', `#include <common>
+          attribute vec3 aRiver; uniform float uTime; varying vec3 vRiver, vWorld;`)
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+          ${WAVES.map(([amp, n, kx, speed]) => `transformed.y += ${amp} * sin(position.z * ${(n * TAU / CONFIG.period).toFixed(8)} + position.x * ${kx.toFixed(3)} + uTime * ${speed.toFixed(2)});`).join('\n')}
+          vRiver = aRiver; vWorld = (modelMatrix * vec4(transformed, 1.)).xyz;`);
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', `#include <common>
+          uniform float uTime, uBoatZ, uWake[16];
+          uniform vec3 uDeep, uWater, uShallow, uFoam, uZenith, uHorizon, uRock;
+          varying vec3 vRiver, vWorld; // vRiver: jarak ke tengah, setengah lebar, kemiringan arah
+          ${NOISE_GLSL}
+          float ripples(vec2 p) {
+            return ${layer(930, '.45, .3')} * .6 + ${layer(2600, '-.4, .7')} * .28 + ${layer(7400, '.9, -.8')} * .1;
+          }`)
+        .replace('#include <color_fragment>', `
+          vec2 wp = vec2(vWorld.x, mod(vWorld.z, ${L}));
+          float dist = length(cameraPosition - vWorld);
+          float h = ripples(wp), e = .12;
+          vec2 slope = vec2(ripples(wp + vec2(e, 0.)) - h, ripples(wp + vec2(0., e)) - h) / e;
+          vec3 waterNormal = normalize(vec3(-slope.x, 1.2 + dist * .02, -slope.y));
+
+          float bank = vRiver.y - abs(vRiver.x);
+          vec3 water = mix(uShallow, uWater, smoothstep(0., 5., bank + h * 2.));
+          water = mix(water, uDeep, smoothstep(5., 15., bank + h * 6. - 2.) * .8);
+          float foam = smoothstep(1.7, .2, bank + sin(uTime * 1.5 + h * 14.) * .4) * smoothstep(.3, .6, h) * .8;
+          foam = max(foam, smoothstep(.69, .74, h) * .2 * smoothstep(150., 30., dist));
+          // Jejak kapal: dihitung dalam koordinat sungai supaya ikut berbelok.
+          float behind = mod(uBoatZ - wp.y, ${L}) * sqrt(1. + vRiver.z * vRiver.z);
+          if (behind < 74.) {
+            float f = behind / 5.; int k = int(f);
+            float off = abs(vRiver.x - mix(uWake[k], uWake[min(k + 1, 15)], fract(f)));
+            float grain = .4 + .8 * vnoise(wp * 1.9, 99999.), fade = 1. - behind / 74.;
+            float arm = smoothstep(.45 + behind * .035, 0., abs(off - 1.3 - behind * .16));
+            float churn = smoothstep(1.3 + behind * .03, .2, off);
+            foam = max(foam, max(arm * fade * .85, churn * fade * fade) * grain);
+          }
+          foam = clamp(foam, 0., 1.);
+          diffuseColor.rgb = mix(water, uFoam, foam);
+          diffuseColor.a = max(mix(.35, .97, smoothstep(-.5, 5., bank)), foam);`)
+        .replace('#include <normal_fragment_maps>', `normal = normalize((viewMatrix * vec4(waterNormal, 0.)).xyz);`)
+        .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+          reflectedLight.directSpecular *= .3; // kilau matahari tidak menutupi warna air`)
+        .replace('#include <opaque_fragment>', `
+          // Pantulan murah: arah pantul menentukan apakah yang terlihat dinding batu atau langit.
+          vec3 toEye = normalize(cameraPosition - vWorld), r = reflect(-toEye, waterNormal);
+          vec2 across = normalize(vec2(1., -vRiver.z));
+          float wall = smoothstep(1.7, .6, abs(r.y) / (abs(dot(r.xz, across)) + .001));
+          vec3 mirror = mix(mix(uHorizon, uZenith, smoothstep(0., .6, r.y)), uRock, wall * .6);
+          float fresnel = .03 + .34 * pow(1. - max(dot(toEye, waterNormal), 0.), 4.);
+          outgoingLight = mix(outgoingLight, mirror, fresnel * (1. - foam));
+          #include <opaque_fragment>`);
+    };
+  }
+
+  buildWater(index) {
+    const ROWS = 48, LATERAL = [-1, -0.6, -0.2, 0.2, 0.6, 1], n = LATERAL.length, position = [], river = [], triangles = [];
+    for (let r = 0; r <= ROWS; r++) {
+      const z = (index + r / ROWS) * CONFIG.chunkLength, p = this.path.sample(z), half = this.path.halfWidth(z);
+      LATERAL.forEach((t, c) => {
+        const lat = t * (half + 5), a = r * n + c;
+        position.push(p.x + lat / p.cos, 0, z);
+        river.push(lat, half, p.slope);
+        if (r < ROWS && c < n - 1) triangles.push(a, a + n, a + 1, a + 1, a + n, a + n + 1);
+      });
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+    g.setAttribute('aRiver', new THREE.Float32BufferAttribute(river, 3));
+    g.setIndex(triangles);
+    g.computeVertexNormals();
+    const mesh = new THREE.Mesh(g, this.waterMaterial);
+    mesh.receiveShadow = true;
+    return mesh;
+  }
+
+  loadChunk(index) {
+    const group = new THREE.Group(), ground = this.terrain.buildChunk(index), trees = this.vegetation.buildChunk(index, ground);
+    group.add(ground, this.terrain.buildColumns(index), this.terrain.buildRocks(index), this.buildWater(index), ...trees.flatMap(t => [t.near, t.far]));
+    group.visible = false;
+    this.scene.add(group);
+    return { group, trees };
+  }
+
+  /** Aktifkan chunk di sekitar kamera. Chunk yang tertinggal dipakai lagi satu periode di depan. */
+  updateChunks(cameraZ) {
+    const first = Math.floor(cameraZ / CONFIG.chunkLength);
+    for (const c of this.chunks) c.group.visible = false;
+    for (let k = first; k <= first + CONFIG.chunksAhead; k++) {
+      const c = this.chunks[mod(k, this.count)];
+      c.group.visible = true;
+      c.group.position.z = Math.floor(k / this.count) * CONFIG.period;
+      this.vegetation.updateLod(c.trees, Math.max(0, k * CONFIG.chunkLength - cameraZ));
+    }
+  }
+
+  update(time, boat, camera) {
+    this.updateChunks(camera.position.z - 30);
+    this.water.uTime.value = time;
+    this.water.uBoatZ.value = mod(boat.z, CONFIG.period);
+    boat.readWake(this.water.uWake.value);
+    this.sky.position.copy(camera.position);
+    // Bayangan mengikuti kapal, dibulatkan ke ukuran texel supaya tepinya tidak bergetar.
+    const center = this.path.place(boat.z + 48, 0, 0, this.sun.target.position), texel = 190 / 2048;
+    const a = center.dot(this.sunRight), b = center.dot(this.sunUp);
+    center.addScaledVector(this.sunRight, Math.round(a / texel) * texel - a).addScaledVector(this.sunUp, Math.round(b / texel) * texel - b);
+    this.sun.position.copy(center).addScaledVector(CONFIG.sunDirection, 280);
+  }
+}
+
+/* ============================================================================
+   6. SPEEDBOAT: model procedural (haluan ke +Z) dan geraknya.
+============================================================================ */
+class Speedboat {
+  constructor(scene, path) {
+    this.path = path;
+    this.position = new THREE.Vector3();
+    this.wake = new Float32Array(128); // riwayat lat per satuan z
+    this.group = this.buildModel();
+    this.group.rotation.order = 'YXZ';
+    scene.add(this.group);
+    this.reset();
+  }
+
+  reset() {
+    this.z = 40; this.lat = 0; this.latSpeed = 0; this.bank = 0; this.speed = CONFIG.boatSpeed * 0.5; this.distance = 0;
+    this.wake.fill(0);
+  }
+
+  /** Lambung melengkung: penampang [z, setengah lebar, geladak, lunas] dihaluskan dengan Catmull-Rom. */
+  static hullGeometry(sections, colorOf) {
+    const RING = 28, STEPS = 7, position = [], index = [], last = sections.length - 1;
+    const spline = (a, b, c, d, t) => 0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t ** 3);
+    for (let s = 0; s <= last * STEPS; s++) {
+      const i = Math.min(last - 1, Math.floor(s / STEPS)), t = s / STEPS - i, at = k => sections[clamp(k, 0, last)];
+      const [z, w, deck, keel] = [0, 1, 2, 3].map(k => spline(at(i - 1)[k], at(i)[k], at(i + 1)[k], at(i + 2)[k], t)), chine = lerp(keel, deck, 0.62);
+      for (let p = 0; p < RING; p++) {
+        const c = Math.cos(p / RING * TAU), v = Math.sin(p / RING * TAU);
+        // Atas membulat, bawah berbentuk V.
+        position.push(Math.sign(c) * Math.abs(c) ** 0.8 * w, v >= 0 ? chine + (deck - chine) * v ** 0.85 : chine - (chine - keel) * (1 - Math.abs(c) ** 0.8), z);
+        const q = (p + 1) % RING, a = s * RING;
+        if (s < last * STEPS) index.push(a + p, a + q, a + RING + p, a + q, a + RING + q, a + RING + p);
+        else if (p > 0 && p < RING - 1) index.push(a, a + p, a + p + 1);
+        if (s === 0 && p > 0 && p < RING - 1) index.push(0, p + 1, p);
+      }
+    }
+    let g = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+    g.setIndex(index);
+    g.computeVertexNormals();
+    g = g.toNonIndexed();
+    const a = g.attributes.position, colors = new Float32Array(a.count * 3), tint = new THREE.Color();
+    for (let i = 0; i < a.count; i += 3) {
+      const mid = k => (a.getComponent(i, k) + a.getComponent(i + 1, k) + a.getComponent(i + 2, k)) / 3;
+      tint.set(colorOf(mid(0), mid(1), mid(2)));
+      for (let k = 0; k < 3; k++) tint.toArray(colors, (i + k) * 3);
+    }
+    return g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  }
+
+  buildModel() {
+    const { silver, graphite, engine } = COLOR, along = [Math.PI / 2, 0, 0], parts = [], glow = [];
+    parts.push(Speedboat.hullGeometry([
+      [-5.2, 0.62, 0.95, 0.1], [-3.8, 0.98, 1.15, -0.3], [-1, 1.12, 1.22, -0.5], [2.4, 0.84, 1.05, -0.38], [5.4, 0.4, 0.84, 0.05], [8.2, 0.04, 0.62, 0.54]],
+      (x, y, z) => y < 0.45 + Math.max(0, z) * 0.025 || (Math.abs(x) < 0.27 && z < -1 && z > -3.8) || z > 5.4 ? graphite : silver));
+    parts.push(
+      part(box(0.05, 0.03, 2), graphite, [0.3, 0.97, 4.1], [0.08, -0.1, 0]), part(box(0.05, 0.03, 2), graphite, [-0.3, 0.97, 4.1], [0.08, 0.1, 0]),
+      part(box(0.42, 0.26, 1.1), graphite, [0, 1.24, -2.6], [0.12, 0, 0]),                          // ventilasi punggung
+      part(box(0.62, 0.55, 0.3), graphite, [0, 1.32, -0.55], [-0.25, 0, 0]),                       // kursi
+      part(new THREE.SphereGeometry(0.22, 12, 8), silver, [0, 1.52, -0.2]));                        // helm pilot
+    const fin = new THREE.ExtrudeGeometry(new THREE.Shape([[-1.6, 0], [0.9, 0], [-1.2, 1.3], [-2.1, 1.4]].map(p => new THREE.Vector2(...p))),
+      { depth: 0.09, bevelEnabled: true, bevelSize: 0.03, bevelThickness: 0.03, bevelSegments: 1 }).rotateY(-Math.PI / 2);
+    const wing = new THREE.ExtrudeGeometry(new THREE.Shape([[-1.6, 0], [2.8, 0], [-0.6, 1.3], [-1.6, 1.3]].map(p => new THREE.Vector2(...p))),
+      { depth: 0.1, bevelEnabled: false }).rotateY(-Math.PI / 2);
+    for (const side of [-1, 1]) {
+      const x = side * 1.62;
+      parts.push(
+        part(fin.clone(), graphite, [side * 1.62, 1.05, -3.6], [0, 0, side * -0.42]),
+        part(wing.clone(), silver, [side * 0.8, 0.62, -1.9], [0, 0, side * -1.45]),
+        // Mesin: badan meruncing, saluran masuk, nosel.
+        part(cylinder(0.42, 0.32, 3.6, 20), silver, [x, 0.78, -3.4], along), part(new THREE.TorusGeometry(0.39, 0.07, 8, 20), graphite, [x, 0.78, -1.6]),
+        part(cylinder(0.32, 0.32, 0.1, 20), graphite, [x, 0.78, -1.64], along), part(new THREE.ConeGeometry(0.16, 0.6, 12), silver, [x, 0.78, -1.4], along),
+        part(cylinder(0.34, 0.41, 0.8, 20), graphite, [x, 0.78, -5.3], along),
+        part(cylinder(0.06, 0.08, 2.2, 10), graphite, [side * 1.42, 0.62, 0.7], along));
+      glow.push(
+        part(cylinder(0.33, 0.33, 0.04, 20), 0x0a7c8c, [x, 0.78, -5.7], along), part(cylinder(0.19, 0.19, 0.05, 16), 0xb8ffff, [x, 0.78, -5.72], along),
+        part(box(0.05, 0.04, 1.7), engine, [side * 0.86, 0.98, -3.5], [0, side * -0.05, 0]),
+        part(box(0.05, 0.05, 0.85), engine, [side * 2.17, 2.36, -5.25], [0.11, 0, side * -0.42]));
+    }
+    const group = new THREE.Group();
+    const body = new THREE.Mesh(merge(parts), new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.7, roughness: 0.32, envMapIntensity: 0.9 }));
+    body.castShadow = body.receiveShadow = true;
+    const canopy = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 14).scale(0.52, 0.52, 2).translate(0, 1.12, 0.4),
+      new THREE.MeshStandardMaterial({ color: COLOR.cockpit, metalness: 0.3, roughness: 0.08, transparent: true, opacity: 0.72, envMapIntensity: 1.6 }));
+    group.add(body, new THREE.Mesh(merge(glow), glowMaterial()), canopy);
+    this.flames = [-1, 1].map(side => {
+      const flame = new THREE.Mesh(new THREE.ConeGeometry(0.3, 3, 14, 1, true).rotateX(-Math.PI / 2).translate(0, 0, -1.5), additive(0x16b8c8, 0.8));
+      flame.position.set(side * 1.62, 0.78, -5.7);
+      group.add(flame);
+      return flame;
+    });
+    this.engineLight = new THREE.PointLight(COLOR.engine, 14, 14, 1.8);
+    this.engineLight.position.set(0, 0.9, -7.2);
+    group.add(this.engineLight);
+    return group;
+  }
+
+  update(dt, time, target) {
+    const { path } = this, ahead = path.sample(this.z + 14).curve;
+    this.speed = damp(this.speed, CONFIG.boatSpeed * (1.12 - Math.min(0.3, Math.abs(ahead) * 32)), 1.1, dt);
+    const from = Math.floor(this.z);
+    this.z = path.advance(this.z, this.speed * dt);
+    this.distance += this.speed * dt;
+
+    // Autopilot: ambil sisi dalam tikungan, sedikit bergeser ke arah target.
+    const wanted = clamp(ahead * 560 + (target ? target.lat * 0.35 : 0), -7, 7);
+    this.latSpeed = damp(this.latSpeed, clamp((wanted - this.lat) * 1.2, -7, 7), 2.4, dt);
+    this.lat += this.latSpeed * dt;
+    for (let i = from; i <= Math.floor(this.z); i++) this.wake[i & 127] = this.lat;
+
+    const curve = path.sample(this.z).curve;
+    this.bank = damp(this.bank, clamp(-curve * 52 - this.latSpeed * 0.035, -0.55, 0.55), 3.6, dt);
+    path.place(this.z, this.lat, 0, this.position);
+    const bow = WorldManager.waterHeight(this.position.x, this.z + 4, time), stern = WorldManager.waterHeight(this.position.x, this.z - 3, time);
+    this.position.y = (bow + stern) / 2 + 0.18 + Math.abs(this.bank) * 0.45;
+    this.group.position.copy(this.position);
+    this.group.rotation.set(-0.05 - (bow - stern) / 7 * 0.7, path.heading(this.z) + this.latSpeed * 0.03 + curve * 9, this.bank);
+
+    const thrust = this.speed / CONFIG.boatSpeed, flicker = Math.sin(time * 47) * 0.12;
+    this.flames.forEach((f, i) => f.scale.set(1, 1, thrust * (0.95 + (i ? flicker : -flicker) + Math.random() * 0.2)));
+    this.engineLight.intensity = 14 * thrust * (1 + flicker);
+  }
+
+  readWake(out) {
+    const cos = this.path.sample(this.z).cos;
+    for (let i = 0; i < out.length; i++) out[i] = this.wake[Math.floor(this.z - i * 5 * cos) & 127];
+  }
+
+  muzzle(side) {
+    return { z: this.path.advance(this.z, 2.8), lat: this.lat + side * 1.42, y: this.position.y + 0.62 + side * Math.sin(this.bank) * 1.42 };
+  }
+}
+
+/* ============================================================================
+   7. CAMERA CONTROLLER: kamera kejar dengan peredaman.
+============================================================================ */
+class CameraController {
+  constructor(path) {
+    this.path = path;
+    this.view = new THREE.PerspectiveCamera(62, 9 / 16, 0.5, 2000);
+    this.look = new THREE.Vector3();
+    this.reset();
+  }
+
+  reset() { this.lat = 0; this.roll = 0; this.trauma = 0; this.back = 19; }
+  shake(amount) { if (!REDUCED_MOTION) this.trauma = Math.min(1, this.trauma + amount); }
+
+  update(dt, time, boat) {
+    // Posisi diambil dari jalur di belakang kapal, jadi kamera masuk tikungan sedikit terlambat.
+    this.lat = damp(this.lat, boat.lat * 0.8, 2.8, dt);
+    this.back = damp(this.back, 19 + (boat.speed - CONFIG.boatSpeed) * 0.12, 2, dt);
+    this.roll = damp(this.roll, REDUCED_MOTION ? 0 : boat.bank * 0.2, 2.6, dt);
+    this.trauma = Math.max(0, this.trauma - dt * 1.7);
+    const k = this.trauma ** 2, { path } = this;
+    path.place(path.advance(boat.z, -this.back), this.lat + Math.sin(time * 41) * k * 0.5, 6.6 + Math.sin(time * 53) * k * 0.4, this.view.position);
+    path.place(path.advance(boat.z, 25), this.lat * 0.75, 1.6, this.look);
+    this.view.lookAt(this.look);
+    this.view.rotateZ(-this.roll + Math.sin(time * 37) * k * 0.025);
+    this.view.updateMatrixWorld();
+  }
+}
+
+/* ============================================================================
+   8. ENEMY SYSTEM: drone dan hovercraft, didaur ulang dari kumpulan tetap.
+============================================================================ */
+const ENEMY_TYPES = {
+  drone: { name: 'Drone', height: 5.5, weave: 7, radius: 3 },
+  hovercraft: { name: 'Hovercraft', height: 1.2, weave: 5, radius: 3 },
+};
+
+class EnemySystem {
+  constructor(scene, path) {
+    this.path = path;
+    this.enemies = Array.from({ length: CONFIG.enemyCount }, (_, slot) => {
+      const group = new THREE.Group(), models = { drone: EnemySystem.buildDrone(), hovercraft: EnemySystem.buildHovercraft() };
+      group.rotation.order = 'YXZ';
+      group.add(...Object.values(models));
+      scene.add(group);
+      return { slot, group, models, position: new THREE.Vector3(), velocity: new THREE.Vector3() };
+    });
+    this.reset();
+  }
+
+  reset() {
+    this.destroyed = 0;
+    for (const e of this.enemies) { e.alive = e.group.visible = false; e.respawn = 0.4 + e.slot * 1.1; }
+  }
+
+  static assemble(parts, glow) {
+    const body = new THREE.Mesh(merge(parts), new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.4, roughness: 0.4 }));
+    body.castShadow = true;
+    return new THREE.Group().add(body, new THREE.Mesh(merge(glow), glowMaterial()));
+  }
+
+  static buildDrone() {
+    const { enemyHull: hull, enemyTrim: trim, enemyGlow: light } = COLOR;
+    const parts = [part(new THREE.OctahedronGeometry(1.3).scale(1, 0.75, 1.4), hull), part(box(5.4, 0.16, 0.5), hull), part(box(0.5, 0.3, 2.4), trim, [0, 0.72, 0])];
+    const glow = [part(new THREE.SphereGeometry(0.42, 12, 8), light, [0, 0, -1.25])];
+    for (const x of [-1, 1]) {
+      parts.push(part(new THREE.TorusGeometry(1.05, 0.16, 6, 18), trim, [x * 3, 0, 0], [Math.PI / 2, 0, 0]), part(box(0.1, 1.3, 0.8), hull, [x * 1, 0.9, -0.5], [-0.35, 0, x * -0.4]));
+      glow.push(part(new THREE.TorusGeometry(0.72, 0.05, 6, 18), light, [x * 3, 0, 0], [Math.PI / 2, 0, 0]));
+    }
+    return EnemySystem.assemble(parts, glow);
+  }
+
+  static buildHovercraft() {
+    const { enemyHull: hull, enemyTrim: trim, enemyGlow: light } = COLOR;
+    const parts = [
+      Speedboat.hullGeometry([[-3, 1.7, 0.7, -0.5], [0, 2, 0.8, -0.6], [2.4, 1.3, 0.7, -0.4], [3.8, 0.3, 0.4, 0]], (x, y) => y < 0.05 ? 0x1e2227 : hull),
+      part(box(1.5, 0.8, 1.9), trim, [0, 1, 0]), part(box(0.8, 0.5, 1), hull, [0, 1.6, -0.1])];
+    const glow = [part(box(2.4, 0.09, 0.08), light, [0, 0.35, -3.03])];
+    for (const x of [-1, 1]) {
+      parts.push(part(new THREE.TorusGeometry(0.85, 0.15, 6, 18), trim, [x * 1, 1.45, -2.2]), part(box(1.5, 0.1, 0.12), hull, [x * 1, 1.45, -2.2]));
+      glow.push(part(new THREE.TorusGeometry(0.62, 0.05, 6, 18), light, [x * 1, 1.45, -2.25]));
+    }
+    return EnemySystem.assemble(parts, glow);
+  }
+
+  spawn(e, boat) {
+    e.type = Math.random() < 0.6 ? 'drone' : 'hovercraft';
+    e.stats = ENEMY_TYPES[e.type];
+    for (const k in e.models) e.models[k].visible = k === e.type;
+    e.z = this.path.advance(boat.z, rand(230, 280));
+    e.lat = 0; e.y = e.stats.height; e.speed = boat.speed; e.phase = rand(0, TAU); e.age = 0;
+    e.alive = e.group.visible = true;
+    this.path.place(e.z, e.lat, e.y, e.position);
+  }
+
+  update(dt, time, boat, effects) {
+    for (const e of this.enemies) {
+      if (!e.alive) { if ((e.respawn -= dt) <= 0) this.spawn(e, boat); continue; }
+      e.age += dt;
+      // Terkejar sampai jarak jaga di depan kapal, lalu mempertahankannya.
+      const hold = 42 + e.slot * 17, gap = e.z - boat.z;
+      e.speed = damp(e.speed, boat.speed + clamp((hold - gap) * 0.8, -46, 28), 3, dt);
+      e.z = this.path.advance(e.z, e.speed * dt);
+      const before = e.lat;
+      e.lat = damp(e.lat, Math.sin(e.age * 0.9 + e.phase) * e.stats.weave + (e.slot - 1) * 3, 2, dt);
+      e.y = e.stats.height + Math.sin(time * 2.4 + e.phase) * (e.type === 'drone' ? 0.9 : 0.12);
+      e.velocity.copy(e.position);
+      this.path.place(e.z, e.lat, e.y, e.position);
+      e.velocity.subVectors(e.position, e.velocity).divideScalar(Math.max(dt, 1e-4));
+      e.group.position.copy(e.position);
+      e.group.rotation.set(e.type === 'drone' ? 0.15 : 0, this.path.heading(e.z), clamp((before - e.lat) / Math.max(dt, 1e-4) * 0.05, -0.45, 0.45));
+      e.group.scale.setScalar(Math.min(1, e.age * 2) * 1.7);
+      if (e.type === 'hovercraft') effects.mist(e, dt);
+    }
+  }
+
+  nearest(boat) {
+    let best = null;
+    for (const e of this.enemies) if (e.alive && e.z - boat.z < CONFIG.fireRange && e.z > boat.z + 8 && (!best || e.z < best.z)) best = e;
+    return best;
+  }
+
+  /** Tabrakan: proyektil bergerak dari z lama ke z baru; kena bila melewati target dalam radiusnya. */
+  collide(p, nextZ) {
+    return this.enemies.find(e => e.alive && nextZ >= e.z - 1.5 && p.z <= e.z + 1.5 && Math.hypot(p.lat - e.lat, p.y - e.y) < e.stats.radius);
+  }
+
+  destroy(e, effects) {
+    e.alive = e.group.visible = false;
+    e.respawn = rand(0.5, 1.6);
+    this.destroyed++;
+    effects.explode(e.position, e.velocity);
+  }
+}
+
+/* ============================================================================
+   9. EFFECTS SYSTEM: semua efek memakai kumpulan objek tetap (pooling).
+============================================================================ */
+class EffectsSystem {
+  constructor(scene, path, camera) {
+    this.scene = scene; this.path = path; this.camera = camera;
+    this.v = new THREE.Vector3(); this.c = new THREE.Color(); this.o = new THREE.Object3D();
+    this.sprayDebt = 0; this.mistDebt = 0;
+    this.buildParticles();
+    this.buildProjectiles();
+    this.buildExplosions();
+  }
+
+  reset() {
+    for (const list of [this.particles, this.projectiles, this.rings, this.debris]) for (const item of list) item.life = 0;
+    this.aColor.array.fill(0);
+    this.flash.intensity = this.muzzleLight.intensity = 0;
+  }
+
+  /** Geser semua efek saat dunia kembali ke awal periode. */
+  shift(dz) {
+    for (const p of this.particles) p.z += dz;
+    for (const p of this.projectiles) p.z += dz;
+    for (const r of this.rings) r.mesh.position.z += dz;
+    for (const d of this.debris) d.pos.z += dz;
+    this.flash.position.z += dz; this.muzzleLight.position.z += dz;
+  }
+
+  buildParticles() {
+    const N = 2600, g = new THREE.BufferGeometry(), attribute = (name, size) => {
+      const a = new THREE.BufferAttribute(new Float32Array(N * size), size).setUsage(THREE.DynamicDrawUsage);
+      g.setAttribute(name, a);
+      return a;
+    };
+    this.aPos = attribute('position', 3); this.aColor = attribute('aColor', 4); this.aShape = attribute('aShape', 2);
+    this.particles = Array.from({ length: N }, () => ({ life: 0, z: 0 }));
+    this.cursor = 0;
+    this.uScale = { value: 1 };
+    const points = new THREE.Points(g, new THREE.ShaderMaterial({
+      uniforms: { uScale: this.uScale }, transparent: true, depthWrite: false,
+      // Alpha premultiplied: asap/air (normal) dan energi (aditif) cukup satu draw call.
+      blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+      vertexShader: `
+        attribute vec4 aColor; attribute vec2 aShape; uniform float uScale; varying vec4 vColor; varying float vGlow;
+        void main() {
+          vec4 mv = modelViewMatrix * vec4(position, 1.);
+          vColor = aColor; vColor.a *= smoothstep(3., 9., -mv.z); vGlow = aShape.y;
+          gl_Position = projectionMatrix * mv;
+          gl_PointSize = aShape.x * uScale / max(-mv.z, .1);
+        }`,
+      fragmentShader: `
+        varying vec4 vColor; varying float vGlow;
+        void main() {
+          float a = vColor.a * smoothstep(1., .15, length(gl_PointCoord - .5) * 2.);
+          if (a < .004) discard;
+          gl_FragColor = vec4(vColor.rgb, 1.);
+          #include <colorspace_fragment>
+          gl_FragColor = vec4(gl_FragColor.rgb * a, a * (1. - vGlow));
+        }`,
+    }));
+    points.frustumCulled = false;
+    points.renderOrder = 5;
+    this.scene.add(points);
+  }
+
+  /** glow: 0 = asap/air, 1 = cahaya. */
+  emit(pos, vx, vy, vz, { life = 0.6, size = 1, grow = 0, color = 0xffffff, alpha = 1, glow = 0, gravity = 0, drag = 0 }) {
+    const p = this.particles[this.cursor];
+    this.cursor = (this.cursor + 1) % this.particles.length;
+    this.c.set(color);
+    Object.assign(p, { x: pos.x, y: pos.y, z: pos.z, vx, vy, vz, life, max: life, size, grow, alpha, glow, gravity, drag, r: this.c.r, g: this.c.g, b: this.c.b });
+  }
+
+  buildProjectiles() {
+    const capsule = (r, l) => new THREE.CapsuleGeometry(r, l, 3, 8).rotateX(Math.PI / 2);
+    const core = capsule(0.12, 2.6), halo = capsule(0.32, 3), trail = new THREE.ConeGeometry(0.26, 9, 8, 1, true).rotateX(-Math.PI / 2).translate(0, 0, -5.4);
+    const white = new THREE.MeshBasicMaterial({ color: 0xcafcff, fog: false, toneMapped: false }), cyan = additive(0x10c8e0, 0.75), tail = additive(0x0a7f98, 0.7);
+    this.projectiles = Array.from({ length: 12 }, () => {
+      const mesh = new THREE.Mesh(core, white);
+      mesh.add(new THREE.Mesh(halo, cyan), new THREE.Mesh(trail, tail));
+      mesh.visible = false;
+      this.scene.add(mesh);
+      return { mesh, life: 0, z: 0, lat: 0, y: 0, target: null };
+    });
+    this.muzzleLight = new THREE.PointLight(COLOR.engine, 0, 22, 1.6);
+    this.scene.add(this.muzzleLight);
+  }
+
+  fire(boat, target) {
+    for (const side of [-1, 1]) {
+      const p = this.projectiles.find(p => p.life <= 0);
+      if (!p) return;
+      Object.assign(p, boat.muzzle(side), { target, life: 1.8 });
+      this.path.place(p.z, p.lat, p.y, this.v);
+      const h = this.path.heading(p.z), vx = Math.sin(h) * boat.speed, vz = Math.cos(h) * boat.speed;
+      this.emit(this.v, vx, 0, vz, { life: 0.1, size: 3.2, color: 0x35e6f0, glow: 1 }); // muzzle flash
+      for (let i = 0; i < 6; i++) this.emit(this.v, vx * 1.3 + rand(-5, 5), rand(-3, 5), vz * 1.3 + rand(-5, 5), { life: 0.2, size: 0.5, color: 0xa8fbff, glow: 1 });
+    }
+    this.muzzleLight.position.copy(boat.position).y += 1.5;
+    this.muzzleLight.intensity = 90;
+  }
+
+  buildExplosions() {
+    this.rings = Array.from({ length: 8 }, () => {
+      const mesh = new THREE.Mesh(new THREE.RingGeometry(0.86, 1, 48), additive(0xffffff, 1));
+      mesh.material.side = THREE.DoubleSide;
+      mesh.visible = false;
+      this.scene.add(mesh);
+      return { mesh, life: 0, max: 1, radius: 1 };
+    });
+    this.debris = Array.from({ length: 48 }, () => ({ life: 0, size: 1, spin: 0, pos: new THREE.Vector3(), vel: new THREE.Vector3() }));
+    this.debrisMesh = new THREE.InstancedMesh(new THREE.TetrahedronGeometry(0.45), new THREE.MeshLambertMaterial({ color: COLOR.enemyHull, flatShading: true }), this.debris.length);
+    this.debrisMesh.frustumCulled = false;
+    this.scene.add(this.debrisMesh);
+    this.flash = new THREE.PointLight(0xffb060, 0, 85, 1.6); // selalu ada, sehingga shader tidak dikompilasi ulang saat ledakan
+    this.scene.add(this.flash);
+  }
+
+  ring(pos, radius, life, color, flat) {
+    const r = this.rings.find(r => r.life <= 0);
+    if (!r) return;
+    Object.assign(r, { life, max: life, radius });
+    r.mesh.material.color.set(color);
+    r.mesh.position.copy(pos);
+    if (flat) r.mesh.rotation.set(-Math.PI / 2, 0, 0); else r.mesh.quaternion.copy(this.camera.view.quaternion);
+  }
+
+  explode(pos, vel) {
+    const fx = vel.x * 0.75, fz = vel.z * 0.75, burst = (n, power, lift, options) => {
+      for (let i = 0; i < n; i++) {
+        const a = Math.random() * TAU, y = rand(-0.4, 1), h = Math.sqrt(1 - y * y), v = power * rand(0.35, 1);
+        this.emit(pos, fx + Math.cos(a) * h * v, y * v + lift, fz + Math.sin(a) * h * v, options());
+      }
+    };
+    this.emit(pos, fx, 0, fz, { life: 0.14, size: 17, color: 0xffe6c0, glow: 1 });
+    burst(16, 8, 7, () => ({ life: rand(0.6, 1.1), size: rand(1.5, 3), grow: 2.5, color: 0x565c62, alpha: 0.42, drag: 1.2 }));
+    burst(36, 16, 2, () => ({ life: rand(0.3, 0.7), size: rand(1.8, 3.4), grow: 2, color: [0xffd890, 0xff9a3a, 0xf0601c][Math.floor(Math.random() * 3)], alpha: 0.8, glow: 0.8, drag: 2.5 }));
+    burst(44, 34, 6, () => ({ life: rand(0.4, 1), size: rand(0.35, 0.7), color: Math.random() < 0.4 ? 0x8ff6ff : 0xffdca8, glow: 1, gravity: 26, drag: 0.6 }));
+    this.ring(pos, 12, 0.45, 0xffc890, false);
+    let n = 12;
+    for (const d of this.debris) if (d.life <= 0 && n-- > 0) {
+      d.life = rand(0.9, 1.6); d.size = rand(0.5, 1.5); d.spin = rand(4, 12); d.pos.copy(pos);
+      d.vel.set(fx + rand(-13, 13), rand(6, 18), fz + rand(-13, 13));
+    }
+    this.v.copy(pos).setY(0.4);
+    this.ring(this.v, 10, 0.8, 0x7fd8d2, true);
+    for (let i = 0; i < 26; i++) {
+      const a = Math.random() * TAU, v = rand(2, 8);
+      this.emit(this.v, fx + Math.cos(a) * v, rand(6, 16), fz + Math.sin(a) * v, { life: rand(0.5, 1), size: rand(0.7, 1.6), grow: 1, color: COLOR.foam, alpha: 0.5, gravity: 24 });
+    }
+    this.flash.position.copy(pos).y += 2;
+    this.flash.intensity = 900;
+    this.camera.shake(0.55);
+  }
+
+  /** Percikan lambung kiri-kanan dan semburan di belakang mesin. */
+  splash(dt, boat) {
+    const p = this.path.sample(boat.z), fx = p.slope * p.cos, fz = p.cos, { v } = this;
+    this.sprayDebt += dt * boat.speed * 1.5;
+    for (; this.sprayDebt >= 1; this.sprayDebt--) {
+      const side = Math.random() < 0.5 ? -1 : 1, along = Math.random() * boat.speed * dt, lean = 1 + clamp(-side * boat.bank * 2, -0.6, 1.3);
+      this.path.place(this.path.advance(boat.z, rand(-1, 2) - along), boat.lat + side * 1.35, 0.2, v);
+      let out = side * rand(3, 8) * lean, carry = boat.speed * rand(0.55, 0.8);
+      this.emit(v, fx * carry + p.cos * out, rand(2, 5) * lean, fz * carry - p.slope * p.cos * out,
+        { life: rand(0.3, 0.65), size: rand(0.3, 0.7), grow: 1.3, color: COLOR.foam, alpha: 0.55, gravity: 15 });
+      this.path.place(this.path.advance(boat.z, -5.6 - along), boat.lat + side * rand(0.6, 2), 0.2, v);
+      out = side * rand(0, 3); carry = boat.speed * rand(0.55, 0.75);
+      this.emit(v, fx * carry + p.cos * out, rand(3, 8), fz * carry - p.slope * p.cos * out,
+        { life: rand(0.3, 0.6), size: rand(0.35, 0.85), grow: 1.8, color: COLOR.foam, alpha: 0.42, gravity: 17 });
+    }
+  }
+
+  /** Kabut air di bawah hovercraft. */
+  mist(e, dt) {
+    for (this.mistDebt += dt * 45; this.mistDebt >= 1; this.mistDebt--) {
+      this.path.place(e.z - 3, e.lat + rand(-2, 2), 0.3, this.v);
+      this.emit(this.v, e.velocity.x * 0.6 + rand(-3, 3), rand(1, 4), e.velocity.z * 0.6, { life: 0.55, size: 0.9, grow: 2.2, color: COLOR.foam, alpha: 0.4, gravity: 9 });
+    }
+  }
+
+  update(dt, boat, enemies) {
+    this.splash(dt, boat);
+
+    for (const p of this.projectiles) {
+      p.mesh.visible = p.life > 0;
+      if (p.life <= 0) continue;
+      p.life -= dt;
+      const nextZ = this.path.advance(p.z, (boat.speed + 130) * dt);
+      if (p.target?.alive) { // memandu diri di koordinat sungai, jadi ikut berbelok dan tidak menembus tebing
+        const k = clamp((nextZ - p.z) / Math.max(p.target.z - p.z, 0.01), 0, 1);
+        p.lat = lerp(p.lat, p.target.lat, k); p.y = lerp(p.y, p.target.y, k);
+      } else p.target = null;
+      const hit = enemies.collide(p, nextZ);
+      p.z = nextZ;
+      if (hit) { p.life = 0; p.mesh.visible = false; enemies.destroy(hit, this); continue; }
+      this.path.place(p.z, p.lat, p.y, p.mesh.position);
+      p.mesh.rotation.y = this.path.heading(p.z);
+      this.emit(p.mesh.position, rand(-1, 1), rand(-1, 1), 0, { life: 0.28, size: 0.7, grow: -2, color: 0x18b8d0, alpha: 0.6, glow: 1 });
+    }
+
+    for (const r of this.rings) {
+      r.life -= dt;
+      r.mesh.visible = r.life > 0;
+      if (r.life <= 0) continue;
+      const t = 1 - r.life / r.max;
+      r.mesh.scale.setScalar(0.5 + r.radius * (1 - (1 - t) ** 3));
+      r.mesh.material.opacity = (1 - t) ** 1.5 * 0.7;
+    }
+
+    this.debris.forEach((d, i) => {
+      if (d.life > 0) {
+        d.life -= dt; d.vel.y -= 26 * dt; d.pos.addScaledVector(d.vel, dt);
+        if (d.pos.y < 0) d.life = 0;
+      }
+      this.o.position.copy(d.pos);
+      this.o.rotation.set(d.life * d.spin, d.life * d.spin * 0.7, 0);
+      this.o.scale.setScalar(d.life > 0 ? d.size : 0);
+      this.o.updateMatrix();
+      this.debrisMesh.setMatrixAt(i, this.o.matrix);
+    });
+    this.debrisMesh.instanceMatrix.needsUpdate = true;
+    this.flash.intensity = damp(this.flash.intensity, 0, 9, dt);
+    this.muzzleLight.intensity = damp(this.muzzleLight.intensity, 0, 16, dt);
+
+    this.particles.forEach((p, i) => {
+      if (p.life <= 0) return;
+      p.life -= dt;
+      const slow = Math.exp(-p.drag * dt), t = Math.max(0, p.life / p.max);
+      p.vx *= slow; p.vz *= slow; p.vy = p.vy * slow - p.gravity * dt;
+      p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+      p.size = Math.max(0, p.size + p.grow * dt);
+      this.aPos.setXYZ(i, p.x, p.y, p.z);
+      this.aColor.setXYZW(i, p.r, p.g, p.b, p.life > 0 ? p.alpha * Math.min(1, t * 1.6) : 0);
+      this.aShape.setXY(i, p.size, p.glow);
+    });
+    this.aPos.needsUpdate = this.aColor.needsUpdate = this.aShape.needsUpdate = true;
+  }
+}
+
+/* ============================================================================
+   10. HUD: informasi dan tombol.
+============================================================================ */
+class HUD {
+  constructor(stage, { onPause, onRestart }) {
+    const $ = q => stage.querySelector(q);
+    this.stage = stage;
+    this.fields = { status: $('#status'), speed: $('#speed .value'), distance: $('#distance .value'), target: $('#target .value'), weapon: $('#weapon .value') };
+    this.shown = {};
+    this.lock = $('#lock'); this.weaponBox = $('#weapon'); this.pauseButton = $('#pause');
+    this.v = new THREE.Vector3();
+    this.pauseButton.addEventListener('click', onPause);
+    $('#restart').addEventListener('click', onRestart);
+    addEventListener('keydown', e => {
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === 'Escape' || e.key.toLowerCase() === 'p') onPause();
+      if (e.key.toLowerCase() === 'r') onRestart();
+    });
+  }
+
+  set(name, value) { if (this.shown[name] !== value) this.fields[name].textContent = this.shown[name] = value; }
+
+  showPaused(paused) {
+    this.pauseButton.setAttribute('aria-label', paused ? 'Lanjutkan' : 'Jeda');
+    this.pauseButton.querySelector('path').setAttribute('d', paused ? 'M6 3l10 7-10 7z' : 'M6 3v14M14 3v14');
+    message.innerHTML = paused ? 'Jeda<small>P untuk lanjut, R untuk mulai ulang</small>' : '';
+    if (paused) this.set('status', 'Dijeda');
+  }
+
+  update({ boat, enemies, target, charge, camera }) {
+    this.set('status', `${target ? 'Bertempur' : 'Menjelajah'}, ${enemies.destroyed} target hancur`);
+    this.set('speed', String(Math.round(boat.speed * 4.6)));
+    this.set('distance', (boat.distance / 1000).toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+    this.set('target', target ? `${target.stats.name} ${Math.round(target.position.distanceTo(boat.position))} m` : 'Mencari');
+    this.set('weapon', charge < 1 ? `Mengisi ${Math.floor(charge * 100)}%` : 'Siap');
+    this.weaponBox.style.setProperty('--charge', `${Math.min(1, charge) * 100}%`);
+    this.lock.style.visibility = target ? 'visible' : 'hidden';
+    if (target) {
+      const W = this.stage.clientWidth, H = this.stage.clientHeight, distance = target.position.distanceTo(camera.view.position);
+      this.v.copy(target.position).project(camera.view);
+      this.lock.style.transform = `translate(${(this.v.x + 1) / 2 * W}px, ${(1 - this.v.y) / 2 * H}px)`;
+      this.lock.style.setProperty('--r', `${clamp(H * 9 / distance, 30, 170).toFixed(1)}px`);
+    }
+  }
+}
+
+/* ============================================================================
+   11. GAME: inisialisasi, loop, dan penghubung antar sistem.
+============================================================================ */
+class Game {
+  constructor(stage) {
+    this.stage = stage;
+    const renderer = this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.shadowMap.enabled = true;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.1;
+    stage.prepend(renderer.domElement);
+
+    this.scene = new THREE.Scene();
+    this.noise = new NoiseGenerator(CONFIG.seed, CONFIG.period);
+    this.path = new RiverPath(this.noise, CONFIG.period);
+    this.world = new WorldManager(this.scene, renderer, this.noise, this.path);
+    this.boat = new Speedboat(this.scene, this.path);
+    this.camera = new CameraController(this.path);
+    this.enemies = new EnemySystem(this.scene, this.path);
+    this.effects = new EffectsSystem(this.scene, this.path, this.camera);
+    this.hud = new HUD(stage, { onPause: () => this.setPaused(!this.paused), onRestart: () => this.restart() });
+
+    this.time = 0; this.quality = 1; this.slowness = 1 / 60;
+    this.restart();
+    this.step(1 / 60);
+    new ResizeObserver(() => this.resize()).observe(stage);
+    this.resize();
+  }
+
+  restart() {
+    for (const system of [this.boat, this.camera, this.enemies, this.effects]) system.reset();
+    this.target = null; this.charge = 0;
+    this.setPaused(false);
+  }
+
+  setPaused(paused) { this.paused = paused; this.hud.showPaused(paused); }
+
+  resize() {
+    const w = this.stage.clientWidth, h = this.stage.clientHeight;
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2) * this.quality);
+    this.renderer.setSize(w, h, false);
+    this.camera.view.aspect = w / h;
+    this.camera.view.updateProjectionMatrix();
+    this.effects.uScale.value = this.renderer.domElement.height / (2 * Math.tan(this.camera.view.fov * Math.PI / 360));
+    this.renderer.render(this.scene, this.camera.view);
+  }
+
+  /** Turunkan resolusi render bertahap bila rata-rata frame di bawah sekitar 42 fps. */
+  adaptQuality(dt) {
+    this.slowness = lerp(this.slowness, dt, 0.02);
+    if (this.slowness > 0.024 && this.quality > 0.5) {
+      this.quality *= 0.85;
+      this.slowness = 1 / 60;
+      this.resize();
+    }
+  }
+
+  step(dt) {
+    this.time += dt;
+    this.boat.update(dt, this.time, this.target);
+    this.enemies.update(dt, this.time, this.boat, this.effects);
+    // Kembali ke awal periode. Dunia di sana identik, jadi gambar tidak berubah dan koordinat tetap kecil.
+    if (this.boat.z >= CONFIG.period) {
+      this.boat.z -= CONFIG.period;
+      this.boat.position.z -= CONFIG.period; this.boat.group.position.z -= CONFIG.period;
+      for (const e of this.enemies.enemies) { e.z -= CONFIG.period; e.position.z -= CONFIG.period; e.group.position.z -= CONFIG.period; }
+      this.effects.shift(-CONFIG.period);
+    }
+    this.target = this.enemies.nearest(this.boat);
+    this.charge = Math.min(1, this.charge + dt / CONFIG.reload);
+    if (this.target && this.charge >= 1) { this.effects.fire(this.boat, this.target); this.charge = 0; }
+    this.camera.update(dt, this.time, this.boat);
+    this.effects.update(dt, this.boat, this.enemies);
+    if (this.target && !this.target.alive) this.target = null;
+    this.world.update(this.time, this.boat, this.camera.view);
+    this.hud.update(this);
+  }
+
+  start() {
+    let last = performance.now();
+    this.renderer.setAnimationLoop(now => {
+      const elapsed = (now - last) / 1000, dt = clamp(elapsed, 0, 0.05); // tab yang lama tersembunyi tidak membuat lompatan
+      last = now;
+      if (this.paused) return;
+      this.step(dt);
+      this.renderer.render(this.scene, this.camera.view);
+      if (elapsed < 0.25) this.adaptQuality(elapsed);
+    });
+  }
+
+  /** Buka index.html#test; hasilnya muncul di console. */
+  selfTest() {
+    const check = (ok, name) => console[ok ? 'log' : 'error'](`${ok ? 'LULUS' : 'GAGAL'}: ${name}`), L = CONFIG.period, { terrain, chunks, vegetation } = this.world;
+    let value = 0, slope = 0;
+    for (let x = -600; x <= 600; x += 7) {
+      const h = z => terrain.height(x, z);
+      value = Math.max(value, Math.abs(h(0) - h(L)));
+      slope = Math.max(slope, Math.abs((h(0.01) - h(0)) - (h(L) - h(L - 0.01))) / 0.01);
+    }
+    check(value < 1e-6, `tinggi terrain sama di batas dunia (selisih ${value.toExponential(1)})`);
+    check(slope < 0.05, `kemiringan terrain sama di batas dunia (selisih ${slope.toExponential(1)})`);
+    const width = terrain.offsets.length, rows = CONFIG.terrain.rows;
+    let gap = 0;
+    chunks.forEach((c, i) => {
+      const a = c.group.children[0].geometry.attributes, b = chunks[(i + 1) % chunks.length].group.children[0].geometry.attributes;
+      for (let k = 0; k < width; k++) for (const [name, axes] of [['position', [0, 1]], ['normal', [0, 1, 2]], ['color', [0, 1, 2]]])
+        for (const axis of axes) gap = Math.max(gap, Math.abs(a[name].getComponent((rows + 1) * width + k, axis) - b[name].getComponent(width + k, axis)));
+    });
+    check(gap < 1e-3, `posisi, normal, dan warna menyambung di semua batas chunk (selisih ${gap.toExponential(1)})`);
+    check(vegetation.total > 50000, `${vegetation.total} pohon`);
+    const count = () => { let n = 0; this.scene.traverse(() => n++); return n; }, objects = count();
+    let clear = true, jump = 0, distance = 0;
+    const camera = this.camera.view.position, before = camera.clone();
+    for (let i = 0; i < 60 * 110; i++) {
+      this.step(1 / 60);
+      before.z -= before.z - camera.z > L / 2 ? L : 0;
+      if (i > 60) jump = Math.max(jump, before.distanceTo(camera));
+      before.copy(camera);
+      clear &&= Math.abs(this.boat.lat) + 2.5 < this.path.halfWidth(this.boat.z);
+      distance = this.boat.distance;
+    }
+    check(distance > L * 1.1, `melewati batas dunia (${distance.toFixed(0)} m)`);
+    check(jump < 2.5, `kamera tidak melompat (maks ${jump.toFixed(2)} per frame)`);
+    check(clear, 'kapal selalu di dalam sungai');
+    check(this.enemies.destroyed > 15, `${this.enemies.destroyed} musuh dihancurkan`);
+    check(count() === objects, 'jumlah objek scene tidak bertambah');
+  }
+}
+
+/* Beri browser satu frame untuk menampilkan pesan sebelum dunia dibangun. */
+await new Promise(resolve => setTimeout(resolve, 50));
+try {
+  const game = window.game = new Game(document.getElementById('stage')); // window.game: untuk dicoba dari console
+  if (location.hash === '#test') game.selfTest();
+  game.start();
+} catch (error) {
+  console.error(error);
+  fail('Game gagal dimuat', 'Browser ini mungkin tidak mendukung WebGL 2. Coba aktifkan akselerasi hardware.');
+}
+</script>
+</body>
+</html>
