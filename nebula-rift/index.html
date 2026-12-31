@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#10171b">
+<link rel="icon" href="./icon.svg" type="image/svg+xml">
+<title>NEBULA RIFT</title>
+<link rel="stylesheet" href="./src/style.css">
+</head>
+<body>
+<main id="stage" aria-label="NEBULA RIFT">
+  <div id="hud">
+    <div id="pain" class="play"></div>
+    <div id="cliff" class="play"></div>
+    <div id="score" class="play"><span class="label">Skor</span><span class="value">0</span></div>
+    <div id="wave" class="play"></div>
+    <div id="speed" class="play"><span class="label">Kecepatan</span><span class="value">0</span> <span class="unit">km/j</span></div>
+    <div id="flares" class="play"><span class="label">Flare</span><span class="pips" role="img"></span></div>
+    <div id="armor" class="play"><span class="label">Armor</span><span class="value">100</span></div>
+    <div id="lock" class="play"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M2 12V2h10M28 2h10v10M38 28v10H28M12 38H2V28"/></svg><span></span></div>
+    <div id="threats" class="play"></div>
+    <div id="alert" class="play"></div>
+    <div id="banner" class="play" role="status"></div>
+
+    <section id="start" class="panel" aria-label="Layar awal" hidden>
+      <div>
+        <h1>NEBULA<br>RIFT</h1>
+        <p>Senjatamu mengunci dan menembak sendiri. Tugasmu mengarahkan haluan, mengelak dari rudal, dan bertahan selama mungkin.</p>
+        <button id="play" class="action" type="button">Mulai</button>
+        <div id="best"></div>
+      </div>
+      <dl class="keys guide keyboard">
+        <dt><kbd>←</kbd><kbd>→</kbd></dt><dd>Belok</dd><dt><kbd>↑</kbd><kbd>↓</kbd></dt><dd>Gas, rem</dd>
+        <dt><kbd>F</kbd></dt><dd>Flare</dd><dt><kbd>Space</kbd></dt><dd>Jeda</dd>
+        <dt><kbd>R</kbd></dt><dd>Mulai ulang</dd><dt><kbd>M</kbd></dt><dd>Senyap</dd>
+      </dl>
+      <dl class="keys guide touch">
+        <dt>Jempol kiri</dt><dd>Geser untuk belok</dd><dt>Jempol kanan</dt><dd>Naik gas, turun rem</dd><dt>Flare</dt><dd>Alihkan rudal</dd>
+      </dl>
+    </section>
+
+    <section id="paused" class="panel" aria-label="Jeda" hidden>
+      <h2>Jeda</h2>
+      <p><span id="reason"></span> <span class="keyboard">Tekan Space untuk melanjutkan.</span></p>
+      <div class="row"><button id="resume" class="action" type="button">Lanjutkan</button><button class="action quiet restart" type="button">Mulai ulang</button></div>
+    </section>
+
+    <section id="over" class="panel" aria-label="Game over" hidden>
+      <h2>Game over</h2>
+      <div><span class="label">Skor akhir</span><div id="final">0</div></div>
+      <p><span id="record"></span><br><span id="tally"></span></p>
+      <div class="row"><button class="action restart" type="button">Main lagi</button></div>
+    </section>
+
+    <div id="steer" class="play touch pad"><i></i><i></i></div>
+    <div id="throttle" class="play touch pad"><i></i><i></i></div>
+    <button id="flare" class="play touch" type="button">Flare</button>
+    <div id="rotate" role="alert">Putar perangkat ke posisi mendatar</div>
+
+    <div id="message" role="status">Memuat</div>
+    <div id="mixer" role="group" aria-label="Pengaturan suara" hidden>
+      <label>Utama <input type="range" name="master" min="0" max="1" step="0.05"></label>
+      <label>Efek <input type="range" name="sfx" min="0" max="1" step="0.05"></label>
+      <label>Lingkungan <input type="range" name="ambient" min="0" max="1" step="0.05"></label>
+      <label>Musik <input type="range" name="music" min="0" max="1" step="0.05"></label>
+      <label>Senyap <input type="checkbox" name="muted" aria-keyshortcuts="M"></label>
+    </div>
+    <div id="controls">
+      <button id="sound" type="button" aria-label="Pengaturan suara" aria-expanded="false" aria-controls="mixer"><svg viewBox="0 0 20 20" aria-hidden="true"><path/></svg></button>
+      <button id="pause" type="button" aria-label="Jeda"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 3v14M14 3v14"/></svg></button>
+    </div>
+  </div>
+</main>
+
+<script type="module" src="./src/main.ts"></script>
+</body>
+</html>
